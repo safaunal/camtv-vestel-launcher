@@ -1171,21 +1171,17 @@ class MainActivity : Activity() {
 
         card.setOnFocusChangeListener { v, hasFocus ->
             glass.setFocusedState(hasFocus)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.045f, liftDp = 3f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.035f, liftDp = 2f)
             if (hasFocus) {
                 backdropView.setFocusAmbientColor(app.accentColor, 0.75f)
-                v.post {
-                    if (v.hasFocus()) {
-                        elasticFocusOverlay.glideTo(
-                            target = v,
-                            rootContainer = rootFrame,
-                            cornerRadiusPx = dpF(19f),
-                            accent = app.accentColor,
-                            isDark = isDark,
-                            insetPx = dpF(3f)
-                        )
-                    }
-                }
+                elasticFocusOverlay.glideTo(
+                    target = v,
+                    rootContainer = rootFrame,
+                    cornerRadiusPx = dpF(19f),
+                    accent = app.accentColor,
+                    isDark = isDark,
+                    insetPx = dpF(4f)
+                )
             }
         }
         card.setOnClickListener { launchAndRecordApp(app) }
@@ -2394,7 +2390,7 @@ class MainActivity : Activity() {
         })
 
         list.addView(TextView(this).apply {
-            text = "CamTV v2.3.0 · Obsidian Liquid Glass · Samsun, Atakum"
+            text = "CamTV v2.3.1 · Obsidian Liquid Glass · Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             gravity = Gravity.CENTER
@@ -2420,6 +2416,11 @@ class MainActivity : Activity() {
             clipChildren = false
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            setOnScrollChangeListener { _, _, _, _, _ ->
+                if (::elasticFocusOverlay.isInitialized) {
+                    elasticFocusOverlay.syncToLiveTargetIfSettled()
+                }
+            }
         }
     }
 
