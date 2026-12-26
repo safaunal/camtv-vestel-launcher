@@ -38,6 +38,8 @@ class LiquidBackdropView(context: Context) : View(context) {
 
     private var lastAccentColor: Int = 0
     private var running = false
+    private var ambientMode = false
+    private var idleStopAtMs: Long = 0L
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -53,8 +55,13 @@ class LiquidBackdropView(context: Context) : View(context) {
         override fun run() {
             if (!running) return
             invalidate()
-            // Smooth 24fps liquid morph + gentle ambient drift keeps CPU usage very low
-            postDelayed(this, 42L)
+            // Zero-CPU idle sleep: once color morph settles (~1.6s), pause until next focus/palette change.
+            // In Ambient/Screensaver mode, keep a gentle 15fps aurora drift.
+            if (!ambientMode && SystemClock.uptimeMillis() >= idleStopAtMs) {
+                running = false
+                return
+            }
+            postDelayed(this, if (ambientMode) 66L else 42L)
         }
     }
 
@@ -76,19 +83,43 @@ class LiquidBackdropView(context: Context) : View(context) {
             curOrb3 = tgtOrb3
             curOrb4 = tgtOrb4
         }
-        invalidate()
+        wakeAnimation(1600L)
     }
 
     fun setDynamicIntensity(newIntensity: DynamicBgIntensity) {
         intensity = newIntensity
         recomputeTargets()
-        invalidate()
+        wakeAnimation(1600L)
     }
 
     fun setFocusAmbientColor(color: Int, strength: Float = 0.75f) {
+        if (lastAccentColor == color && running) return
         lastAccentColor = color
         recomputeTargets()
-        if (!running) invalidate()
+        wakeAnimation(1600L)
+    }
+
+    fun setAmbientMode(enabled: Boolean) {
+        if (ambientMode == enabled) return
+        ambientMode = enabled
+        if (enabled) {
+            running = true
+            removeCallbacks(frameRunnable)
+            post(frameRunnable)
+        } else {
+            wakeAnimation(900L)
+        }
+    }
+
+    fun wakeAnimation(durationMs: Long = 1600L) {
+        idleStopAtMs = SystemClock.uptimeMillis() + durationMs
+        if (!running) {
+            running = true
+            removeCallbacks(frameRunnable)
+            post(frameRunnable)
+        } else {
+            invalidate()
+        }
     }
 
     private fun recomputeTargets() {
@@ -110,10 +141,7 @@ class LiquidBackdropView(context: Context) : View(context) {
     }
 
     fun startAmbientAnimation() {
-        if (running) return
-        running = true
-        removeCallbacks(frameRunnable)
-        post(frameRunnable)
+        wakeAnimation(1800L)
     }
 
     fun stopAmbientAnimation() {

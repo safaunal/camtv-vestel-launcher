@@ -26,7 +26,8 @@ class LiquidGlassDrawable(
     private var focused: Boolean = false,
     private var strongGlass: Boolean = false,
     private var darkMode: Boolean = false,
-    private var cornerWash: Boolean = false
+    private var cornerWash: Boolean = false,
+    private var opacityScale: Float = 1.0f
 ) : Drawable() {
 
     private val rect = RectF()
@@ -48,6 +49,9 @@ class LiquidGlassDrawable(
     private var lastFocused = false
     private var lastAccent = 0
     private var lastDark = false
+    private var lastOpacityScale = 1.0f
+
+    private fun sa(base: Float): Float = (base * opacityScale).coerceIn(0.10f, 0.98f)
 
     fun setFocusedState(isFocused: Boolean) {
         if (focused != isFocused) {
@@ -70,6 +74,13 @@ class LiquidGlassDrawable(
         }
     }
 
+    fun setOpacityScale(scale: Float) {
+        if (opacityScale != scale) {
+            opacityScale = scale
+            invalidateSelf()
+        }
+    }
+
     override fun draw(canvas: Canvas) {
         val b = bounds
         if (b.isEmpty) return
@@ -85,7 +96,8 @@ class LiquidGlassDrawable(
             w != lastW || h != lastH ||
                 focused != lastFocused ||
                 accentColor != lastAccent ||
-                darkMode != lastDark
+                darkMode != lastDark ||
+                opacityScale != lastOpacityScale
             )
 
         // 1. Ambient shadow + unmistakable bright focus glow halo
@@ -114,19 +126,20 @@ class LiquidGlassDrawable(
             lastFocused = focused
             lastAccent = accentColor
             lastDark = darkMode
+            lastOpacityScale = opacityScale
 
             if (darkMode) {
-                val topA = when {
+                val topA = sa(when {
                     focused -> 0.34f
                     strongGlass -> 0.22f
                     else -> 0.15f
-                }
+                })
                 bodyPaint.shader = LinearGradient(
                     rect.left, rect.top, rect.right * 0.85f, rect.bottom,
                     intArrayOf(
                         GlassTheme.withAlpha(0xFFEAF2FF.toInt(), topA),
-                        GlassTheme.withAlpha(0xFF1D2A42.toInt(), if (focused) 0.80f else if (strongGlass) 0.78f else 0.58f),
-                        GlassTheme.withAlpha(0xFF0E1626.toInt(), if (strongGlass) 0.86f else 0.64f)
+                        GlassTheme.withAlpha(0xFF1D2A42.toInt(), sa(if (focused) 0.80f else if (strongGlass) 0.78f else 0.58f)),
+                        GlassTheme.withAlpha(0xFF0E1626.toInt(), sa(if (strongGlass) 0.86f else 0.64f))
                     ),
                     floatArrayOf(0f, 0.44f, 1f),
                     Shader.TileMode.CLAMP
@@ -175,16 +188,16 @@ class LiquidGlassDrawable(
                     Shader.TileMode.CLAMP
                 )
             } else {
-                val topAlpha = when {
+                val topAlpha = sa(when {
                     focused -> 0.98f
                     strongGlass -> 0.82f
                     else -> 0.72f
-                }
-                val botAlpha = when {
+                })
+                val botAlpha = sa(when {
                     focused -> 0.84f
                     strongGlass -> 0.62f
                     else -> 0.52f
-                }
+                })
                 bodyPaint.shader = LinearGradient(
                     rect.left, rect.top, rect.right * 0.85f, rect.bottom,
                     intArrayOf(

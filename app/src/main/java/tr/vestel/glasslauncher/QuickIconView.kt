@@ -35,7 +35,10 @@ class QuickIconView(
         MINUS,
         SUN,
         MOON,
-        HOME
+        HOME,
+        MIC,
+        EYE_OFF,
+        CLOCK
     }
 
     private var iconColor: Int = GlassTheme.INK_PRIMARY
@@ -249,6 +252,30 @@ class QuickIconView(
                 path.close()
                 canvas.drawPath(path, paint)
                 paint.style = Paint.Style.STROKE
+            }
+            IconType.MIC -> {
+                // Microphone capsule
+                rect.set(cx - s * 0.14f, cy - s * 0.34f, cx + s * 0.14f, cy + s * 0.06f)
+                canvas.drawRoundRect(rect, s * 0.14f, s * 0.14f, paint)
+                // Pickup U-arc
+                rect.set(cx - s * 0.25f, cy - s * 0.14f, cx + s * 0.25f, cy + s * 0.18f)
+                canvas.drawArc(rect, 0f, 180f, false, paint)
+                // Stand + base
+                canvas.drawLine(cx, cy + s * 0.18f, cx, cy + s * 0.32f, paint)
+                canvas.drawLine(cx - s * 0.14f, cy + s * 0.32f, cx + s * 0.14f, cy + s * 0.32f, paint)
+            }
+            IconType.EYE_OFF -> {
+                // Eye arc top & bottom
+                rect.set(cx - s * 0.34f, cy - s * 0.20f, cx + s * 0.34f, cy + s * 0.20f)
+                canvas.drawOval(rect, paint)
+                canvas.drawCircle(cx, cy, s * 0.09f, paint)
+                // Diagonal slash
+                canvas.drawLine(cx - s * 0.30f, cy + s * 0.26f, cx + s * 0.30f, cy - s * 0.26f, paint)
+            }
+            IconType.CLOCK -> {
+                canvas.drawCircle(cx, cy, s * 0.32f, paint)
+                canvas.drawLine(cx, cy, cx, cy - s * 0.18f, paint)
+                canvas.drawLine(cx, cy, cx + s * 0.15f, cy + s * 0.07f, paint)
             }
         }
     }

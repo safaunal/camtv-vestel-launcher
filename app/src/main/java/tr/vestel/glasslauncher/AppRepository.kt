@@ -20,6 +20,9 @@ class AppRepository(private val context: Context, private val prefs: PrefsStore)
     fun loadApps(): Pair<List<AppItem>, List<AppItem>> {
         val pm = context.packageManager
         val selfPkg = context.packageName
+        val hiddenSet = prefs.getHiddenPackages()
+        val colorCache = prefs.loadColorCache()
+        var cacheDirty = false
         val map = LinkedHashMap<String, Pair<ResolveInfo, Boolean>>()
 
         // 1. Prefer Leanback TV entries
@@ -27,7 +30,7 @@ class AppRepository(private val context: Context, private val prefs: PrefsStore)
         val leanbackList = queryActivitiesCompat(pm, leanbackIntent)
         for (ri in leanbackList) {
             val pkg = ri.activityInfo?.packageName ?: continue
-            if (pkg == selfPkg) continue
+            if (pkg == selfPkg || pkg in hiddenSet) continue
             if (!map.containsKey(pkg)) {
                 map[pkg] = Pair(ri, true)
             }
@@ -38,7 +41,7 @@ class AppRepository(private val context: Context, private val prefs: PrefsStore)
         val stdList = queryActivitiesCompat(pm, stdIntent)
         for (ri in stdList) {
             val pkg = ri.activityInfo?.packageName ?: continue
-            if (pkg == selfPkg) continue
+            if (pkg == selfPkg || pkg in hiddenSet) continue
             if (!map.containsKey(pkg)) {
                 map[pkg] = Pair(ri, false)
             }
@@ -63,8 +66,13 @@ class AppRepository(private val context: Context, private val prefs: PrefsStore)
             } catch (_: Throwable) {
                 null
             }
-            val fallbackColor = defaultAccentFor(pkg, label)
-            val accent = ColorExtractor.extractAccent(banner ?: icon, fallbackColor)
+            val accent = colorCache[pkg] ?: run {
+                val fallbackColor = defaultAccentFor(pkg, label)
+                val extracted = ColorExtractor.extractAccent(banner ?: icon, fallbackColor)
+                colorCache[pkg] = extracted
+                cacheDirty = true
+                extracted
+            }
             AppItem(
                 packageName = pkg,
                 activityName = act,
@@ -76,6 +84,7 @@ class AppRepository(private val context: Context, private val prefs: PrefsStore)
                 isPinned = false
             )
         }
+        if (cacheDirty) prefs.saveColorCache(colorCache)
 
         val pinnedPackages: List<String> = if (prefs.isPinsCustomized()) {
             prefs.getPinnedPackages().filter { p -> allItems.any { it.packageName == p } }

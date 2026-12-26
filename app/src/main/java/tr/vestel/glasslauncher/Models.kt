@@ -29,6 +29,13 @@ data class TvInputItem(
     val hdmiNumber: Int = 0
 )
 
+data class HourlyForecast(
+    val hourLabel: String,
+    val tempC: Int,
+    val weatherCode: Int,
+    val precipProb: Int
+)
+
 data class DayForecast(
     val dayName: String,
     val weatherCode: Int,
@@ -46,8 +53,16 @@ data class WeatherData(
     val weatherCode: Int,
     val isDay: Boolean,
     val updatedAtMillis: Long,
-    val daily: List<DayForecast> = emptyList()
-)
+    val daily: List<DayForecast> = emptyList(),
+    val hourly: List<HourlyForecast> = emptyList()
+) {
+    /** Returns a short Turkish rain alert if rain >= 55% is expected within the next 6 hours. */
+    fun upcomingRainAlert(): String? {
+        val next = hourly.take(6)
+        val rainy = next.firstOrNull { it.precipProb >= 55 } ?: return null
+        return "${rainy.hourLabel} Yağmur %${rainy.precipProb}"
+    }
+}
 
 enum class DynamicBgIntensity(
     val id: String,
@@ -62,6 +77,39 @@ enum class DynamicBgIntensity(
     companion object {
         fun fromId(id: String?): DynamicBgIntensity {
             return values().firstOrNull { it.id == id } ?: BALANCED
+        }
+    }
+}
+
+enum class GlassOpacityMode(
+    val id: String,
+    val title: String,
+    val alphaScale: Float
+) {
+    TRANSPARENT("transparent", "Şeffaf (Daha Saydam)", 0.76f),
+    BALANCED("balanced", "Dengeli (Önerilen)", 1.00f),
+    FROSTED("frosted", "Mat (Daha Opak)", 1.22f);
+
+    companion object {
+        fun fromId(id: String?): GlassOpacityMode {
+            return values().firstOrNull { it.id == id } ?: BALANCED
+        }
+    }
+}
+
+enum class AmbientTimeout(
+    val id: String,
+    val title: String,
+    val delayMs: Long
+) {
+    OFF("off", "Kapalı", 0L),
+    MIN_1("1m", "1 Dakika", 60_000L),
+    MIN_3("3m", "3 Dakika (Önerilen)", 180_000L),
+    MIN_5("5m", "5 Dakika", 300_000L);
+
+    companion object {
+        fun fromId(id: String?): AmbientTimeout {
+            return values().firstOrNull { it.id == id } ?: MIN_3
         }
     }
 }
@@ -86,7 +134,6 @@ enum class GlassPalette(
         blob3 = 0xFFFFE2D4.toInt(),
         blob4 = 0xFFDFD9FF.toInt()
     ),
-    // --- LIGHT FROSTED GLASS ---
     MORNING_PEARL(
         id = "pearl",
         title = "Açık · Sabah İncisi",
@@ -99,25 +146,24 @@ enum class GlassPalette(
     ),
     SKY_BREEZE(
         id = "sky",
-        title = "Açık · Atakum Gökyüzü",
+        title = "Açık · Atakum Sahil",
         isDark = false,
         baseColor = 0xFFEAF3FC.toInt(),
         blob1 = 0xFFAAD8FF.toInt(),
         blob2 = 0xFFBDEEE9.toInt(),
-        blob3 = 0xFFD6E6FF.toInt(),
-        blob4 = 0xFFE4F2FF.toInt()
+        blob3 = 0xFFFFDFC9.toInt(),
+        blob4 = 0xFFD6E6FF.toInt()
     ),
     SUNSET_PEACH(
         id = "peach",
-        title = "Açık · Şeftali Gün Batımı",
+        title = "Açık · Gün Batımı",
         isDark = false,
         baseColor = 0xFFF9F1F0.toInt(),
-        blob1 = 0xFFFFD8C4.toInt(),
-        blob2 = 0xFFFFE4D6.toInt(),
-        blob3 = 0xFFE6D5FA.toInt(),
-        blob4 = 0xFFD4E6FF.toInt()
+        blob1 = 0xFFFFCEB3.toInt(),
+        blob2 = 0xFFFFE0D0.toInt(),
+        blob3 = 0xFFE6D0FA.toInt(),
+        blob4 = 0xFFD0E3FF.toInt()
     ),
-    // --- DARK SMOKED LIQUID GLASS ---
     MIDNIGHT_GLASS(
         id = "midnight",
         title = "Koyu · Gece Füme",
@@ -130,7 +176,7 @@ enum class GlassPalette(
     ),
     BLACK_SEA_NIGHT(
         id = "blacksea",
-        title = "Koyu · Atakum Gece Denizi",
+        title = "Koyu · Karadeniz Gece",
         isDark = true,
         baseColor = 0xFF07131E.toInt(),
         blob1 = 0xFF0D4E7A.toInt(),
@@ -147,6 +193,16 @@ enum class GlassPalette(
         blob2 = 0xFF105958.toInt(),
         blob3 = 0xFF6B2A4D.toInt(),
         blob4 = 0xFF1B3A75.toInt()
+    ),
+    GLACIER_NIGHT(
+        id = "glacier",
+        title = "Koyu · Kristal Buzul",
+        isDark = true,
+        baseColor = 0xFF07101C.toInt(),
+        blob1 = 0xFF12649E.toInt(),
+        blob2 = 0xFF1C87A8.toInt(),
+        blob3 = 0xFF173D78.toInt(),
+        blob4 = 0xFF0D4F6E.toInt()
     );
 
     companion object {

@@ -12,12 +12,17 @@ class PrefsStore(context: Context) {
     companion object {
         private const val KEY_PINNED_LIST = "pinned_packages_csv"
         private const val KEY_CUSTOMIZED = "pins_customized"
+        private const val KEY_HIDDEN_LIST = "hidden_packages_csv"
+        private const val KEY_COLOR_CACHE = "app_color_cache_json"
         private const val KEY_PALETTE = "glass_palette"
         private const val KEY_DYNAMIC_BG = "dynamic_bg_intensity"
+        private const val KEY_GLASS_OPACITY = "glass_opacity_mode"
+        private const val KEY_AMBIENT_TIMEOUT = "ambient_timeout_mode"
         private const val KEY_RECENT_LIST = "recent_packages_csv"
         private const val KEY_WEATHER_JSON = "weather_cache_json"
     }
 
+    // --- Recent apps ---
     fun getRecentPackages(): List<String> {
         val raw = prefs.getString(KEY_RECENT_LIST, null) ?: return emptyList()
         if (raw.isBlank()) return emptyList()
@@ -30,6 +35,49 @@ class PrefsStore(context: Context) {
         prefs.edit().putString(KEY_RECENT_LIST, list.take(6).joinToString("|")).apply()
     }
 
+    // --- Hidden apps (#8) ---
+    fun getHiddenPackages(): Set<String> {
+        val raw = prefs.getString(KEY_HIDDEN_LIST, null) ?: return emptySet()
+        if (raw.isBlank()) return emptySet()
+        return raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    fun hidePackage(packageName: String) {
+        val set = getHiddenPackages().toMutableSet()
+        set.add(packageName)
+        prefs.edit().putString(KEY_HIDDEN_LIST, set.joinToString("|")).apply()
+    }
+
+    fun unhideAllPackages() {
+        prefs.edit().remove(KEY_HIDDEN_LIST).apply()
+    }
+
+    // --- Accent color cache (#1 instant cold start) ---
+    fun loadColorCache(): MutableMap<String, Int> {
+        val map = HashMap<String, Int>()
+        try {
+            val raw = prefs.getString(KEY_COLOR_CACHE, null) ?: return map
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                map[k] = obj.getInt(k)
+            }
+        } catch (_: Throwable) {
+        }
+        return map
+    }
+
+    fun saveColorCache(map: Map<String, Int>) {
+        try {
+            val obj = JSONObject()
+            for ((k, v) in map) obj.put(k, v)
+            prefs.edit().putString(KEY_COLOR_CACHE, obj.toString()).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    // --- Theme, dynamic gradient, glass opacity (#11), ambient timeout (#4) ---
     fun getDynamicBgIntensity(): DynamicBgIntensity {
         return DynamicBgIntensity.fromId(
             prefs.getString(KEY_DYNAMIC_BG, DynamicBgIntensity.BALANCED.id)
@@ -38,6 +86,26 @@ class PrefsStore(context: Context) {
 
     fun saveDynamicBgIntensity(intensity: DynamicBgIntensity) {
         prefs.edit().putString(KEY_DYNAMIC_BG, intensity.id).apply()
+    }
+
+    fun getGlassOpacity(): GlassOpacityMode {
+        return GlassOpacityMode.fromId(
+            prefs.getString(KEY_GLASS_OPACITY, GlassOpacityMode.BALANCED.id)
+        )
+    }
+
+    fun saveGlassOpacity(mode: GlassOpacityMode) {
+        prefs.edit().putString(KEY_GLASS_OPACITY, mode.id).apply()
+    }
+
+    fun getAmbientTimeout(): AmbientTimeout {
+        return AmbientTimeout.fromId(
+            prefs.getString(KEY_AMBIENT_TIMEOUT, AmbientTimeout.MIN_3.id)
+        )
+    }
+
+    fun saveAmbientTimeout(timeout: AmbientTimeout) {
+        prefs.edit().putString(KEY_AMBIENT_TIMEOUT, timeout.id).apply()
     }
 
     fun isPinsCustomized(): Boolean = prefs.getBoolean(KEY_CUSTOMIZED, false)
@@ -70,6 +138,7 @@ class PrefsStore(context: Context) {
         prefs.edit().putString(KEY_PALETTE, palette.id).apply()
     }
 
+    // --- Weather cache (current + daily + 12h hourly) ---
     fun saveWeather(data: WeatherData) {
         try {
             val obj = JSONObject()
@@ -81,17 +150,29 @@ class PrefsStore(context: Context) {
             obj.put("code", data.weatherCode)
             obj.put("isDay", data.isDay)
             obj.put("updatedAt", data.updatedAtMillis)
-            val arr = JSONArray()
+
+            val dArr = JSONArray()
             for (d in data.daily) {
-                val dObj = JSONObject()
-                dObj.put("day", d.dayName)
-                dObj.put("code", d.weatherCode)
-                dObj.put("max", d.tempMax)
-                dObj.put("min", d.tempMin)
-                dObj.put("precip", d.precipProb)
-                arr.put(dObj)
+                dArr.put(JSONObject().apply {
+                    put("day", d.dayName)
+                    put("code", d.weatherCode)
+                    put("max", d.tempMax)
+                    put("min", d.tempMin)
+                    put("precip", d.precipProb)
+                })
             }
-            obj.put("daily", arr)
+            obj.put("daily", dArr)
+
+            val hArr = JSONArray()
+            for (h in data.hourly) {
+                hArr.put(JSONObject().apply {
+                    put("hr", h.hourLabel)
+                    put("temp", h.tempC)
+                    put("code", h.weatherCode)
+                    put("precip", h.precipProb)
+                })
+            }
+            obj.put("hourly", hArr)
             prefs.edit().putString(KEY_WEATHER_JSON, obj.toString()).apply()
         } catch (_: Throwable) {
         }
@@ -101,9 +182,8 @@ class PrefsStore(context: Context) {
         return try {
             val raw = prefs.getString(KEY_WEATHER_JSON, null) ?: return null
             val obj = JSONObject(raw)
-            val arr = obj.optJSONArray("daily")
             val daily = mutableListOf<DayForecast>()
-            if (arr != null) {
+            obj.optJSONArray("daily")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val d = arr.getJSONObject(i)
                     daily.add(
@@ -117,6 +197,20 @@ class PrefsStore(context: Context) {
                     )
                 }
             }
+            val hourly = mutableListOf<HourlyForecast>()
+            obj.optJSONArray("hourly")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val h = arr.getJSONObject(i)
+                    hourly.add(
+                        HourlyForecast(
+                            hourLabel = h.optString("hr", ""),
+                            tempC = h.optInt("temp", 12),
+                            weatherCode = h.optInt("code", 2),
+                            precipProb = h.optInt("precip", 0)
+                        )
+                    )
+                }
+            }
             WeatherData(
                 city = obj.optString("city", "Samsun, Atakum"),
                 temperatureC = obj.optInt("temp", 12),
@@ -126,7 +220,8 @@ class PrefsStore(context: Context) {
                 weatherCode = obj.optInt("code", 2),
                 isDay = obj.optBoolean("isDay", true),
                 updatedAtMillis = obj.optLong("updatedAt", 0L),
-                daily = daily
+                daily = daily,
+                hourly = hourly
             )
         } catch (_: Throwable) {
             null
