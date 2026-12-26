@@ -385,18 +385,18 @@ class MainActivity : Activity() {
             )
         )
 
-        // Layer 4: Zero-lag 60fps Floating Liquid Glass Volume HUD
+        // Layer 4: Zero-lag 60fps Floating Vertical Right-Edge Liquid Glass Volume HUD
         volumeHudView = VolumeHudView(this).apply {
             applyTheme(isDark)
         }
         rootFrame.addView(
             volumeHudView,
             FrameLayout.LayoutParams(
-                dp(340f),
-                dp(58f),
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                dp(86f),
+                dp(290f),
+                Gravity.END or Gravity.CENTER_VERTICAL
             ).apply {
-                bottomMargin = dp(20f)
+                rightMargin = dp(10f)
             }
         )
 
@@ -1507,7 +1507,7 @@ class MainActivity : Activity() {
         })
 
         list.addView(TextView(this).apply {
-            text = "CamTV v1.5.2 · Vestel Google TV (Android 11) · Samsun, Atakum"
+            text = "CamTV v1.5.3 · Vestel Google TV (Android 11) · Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             gravity = Gravity.CENTER
