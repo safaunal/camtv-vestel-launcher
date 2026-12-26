@@ -18,6 +18,9 @@ class PrefsStore(context: Context) {
         private const val KEY_DYNAMIC_BG = "dynamic_bg_intensity"
         private const val KEY_GLASS_OPACITY = "glass_opacity_mode"
         private const val KEY_AMBIENT_TIMEOUT = "ambient_timeout_mode"
+        private const val KEY_BACKDROP_MODE = "backdrop_mode"
+        private const val KEY_BACKDROP_INTERVAL = "backdrop_interval"
+        private const val KEY_BACKDROP_CAPTION = "backdrop_caption"
         private const val KEY_RECENT_LIST = "recent_packages_csv"
         private const val KEY_WEATHER_JSON = "weather_cache_json"
     }
@@ -77,10 +80,10 @@ class PrefsStore(context: Context) {
         }
     }
 
-    // --- Theme, dynamic gradient, glass opacity (#11), ambient timeout (#4) ---
+    // --- Theme, dynamic gradient, glass opacity, ambient timeout, cinema backdrop ---
     fun getDynamicBgIntensity(): DynamicBgIntensity {
         return DynamicBgIntensity.fromId(
-            prefs.getString(KEY_DYNAMIC_BG, DynamicBgIntensity.BALANCED.id)
+            prefs.getString(KEY_DYNAMIC_BG, DynamicBgIntensity.SUBTLE.id)
         )
     }
 
@@ -106,6 +109,28 @@ class PrefsStore(context: Context) {
 
     fun saveAmbientTimeout(timeout: AmbientTimeout) {
         prefs.edit().putString(KEY_AMBIENT_TIMEOUT, timeout.id).apply()
+    }
+
+    fun getBackdropMode(): BackdropMode {
+        return BackdropMode.fromId(prefs.getString(KEY_BACKDROP_MODE, BackdropMode.CINEMA.id))
+    }
+
+    fun saveBackdropMode(mode: BackdropMode) {
+        prefs.edit().putString(KEY_BACKDROP_MODE, mode.id).apply()
+    }
+
+    fun getBackdropInterval(): BackdropInterval {
+        return BackdropInterval.fromId(prefs.getString(KEY_BACKDROP_INTERVAL, BackdropInterval.MIN_15.id))
+    }
+
+    fun saveBackdropInterval(interval: BackdropInterval) {
+        prefs.edit().putString(KEY_BACKDROP_INTERVAL, interval.id).apply()
+    }
+
+    fun getBackdropCaption(): String = prefs.getString(KEY_BACKDROP_CAPTION, "") ?: ""
+
+    fun saveBackdropCaption(caption: String) {
+        prefs.edit().putString(KEY_BACKDROP_CAPTION, caption).apply()
     }
 
     fun isPinsCustomized(): Boolean = prefs.getBoolean(KEY_CUSTOMIZED, false)

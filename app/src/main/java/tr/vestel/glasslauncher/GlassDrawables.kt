@@ -27,7 +27,8 @@ class LiquidGlassDrawable(
     private var strongGlass: Boolean = false,
     private var darkMode: Boolean = false,
     private var cornerWash: Boolean = false,
-    private var opacityScale: Float = 1.0f
+    private var opacityScale: Float = 1.0f,
+    private val drawFocusRing: Boolean = true
 ) : Drawable() {
 
     private val rect = RectF()
@@ -100,24 +101,20 @@ class LiquidGlassDrawable(
                 opacityScale != lastOpacityScale
             )
 
-        // 1. Ambient shadow + unmistakable bright focus glow halo
+        // 1. Subtle architectural drop shadow
         if (pad > 0.5f) {
             if (focused) {
-                shadowPaint.color = GlassTheme.withAlpha(accentColor, if (darkMode) 0.52f else 0.34f)
-                shadowRect.set(rect.left - pad * 0.65f, rect.top - pad * 0.25f, rect.right + pad * 0.65f, rect.bottom + pad * 0.80f)
-                canvas.drawRoundRect(shadowRect, r + pad * 0.45f, r + pad * 0.45f, shadowPaint)
-
-                shadowPaint.color = if (darkMode) 0x66FFFFFF else 0x330A84FF
-                shadowRect.set(rect.left - pad * 0.22f, rect.top - pad * 0.12f, rect.right + pad * 0.22f, rect.bottom + pad * 0.22f)
+                shadowPaint.color = if (darkMode) 0x88000000.toInt() else 0x2618304D
+                shadowRect.set(rect.left - pad * 0.25f, rect.top + pad * 0.35f, rect.right + pad * 0.25f, rect.bottom + pad * 0.85f)
                 canvas.drawRoundRect(shadowRect, r + pad * 0.2f, r + pad * 0.2f, shadowPaint)
             } else {
-                shadowPaint.color = if (darkMode) 0x42000000 else 0x1418304D
+                shadowPaint.color = if (darkMode) 0x48000000 else 0x1418304D
                 shadowRect.set(rect.left, rect.top + pad * 0.28f, rect.right, rect.bottom + pad * 0.45f)
                 canvas.drawRoundRect(shadowRect, r + pad * 0.1f, r + pad * 0.1f, shadowPaint)
             }
         }
 
-        val sheenH = rect.height() * 0.42f
+        val sheenH = rect.height() * 0.36f
         sheenRect.set(rect.left, rect.top, rect.right, rect.top + sheenH)
 
         if (stateChanged) {
@@ -129,60 +126,61 @@ class LiquidGlassDrawable(
             lastOpacityScale = opacityScale
 
             if (darkMode) {
+                // Architectural Obsidian Smoked Glass (calm, deep, non-AI)
                 val topA = sa(when {
-                    focused -> 0.34f
-                    strongGlass -> 0.22f
-                    else -> 0.15f
+                    focused -> 0.22f
+                    strongGlass -> 0.14f
+                    else -> 0.10f
                 })
                 bodyPaint.shader = LinearGradient(
                     rect.left, rect.top, rect.right * 0.85f, rect.bottom,
                     intArrayOf(
-                        GlassTheme.withAlpha(0xFFEAF2FF.toInt(), topA),
-                        GlassTheme.withAlpha(0xFF1D2A42.toInt(), sa(if (focused) 0.80f else if (strongGlass) 0.78f else 0.58f)),
-                        GlassTheme.withAlpha(0xFF0E1626.toInt(), sa(if (strongGlass) 0.86f else 0.64f))
+                        GlassTheme.withAlpha(0xFFE6EEFF.toInt(), topA),
+                        GlassTheme.withAlpha(0xFF141926.toInt(), sa(if (focused) 0.84f else if (strongGlass) 0.78f else 0.64f)),
+                        GlassTheme.withAlpha(0xFF0B0E16.toInt(), sa(if (strongGlass) 0.88f else 0.72f))
                     ),
-                    floatArrayOf(0f, 0.44f, 1f),
+                    floatArrayOf(0f, 0.40f, 1f),
                     Shader.TileMode.CLAMP
                 )
                 if (cornerWash) {
-                    val washR = maxOf(rect.width(), rect.height()) * 0.96f
-                    val coreA = if (focused) 0.78f else 0.56f
-                    val midA = if (focused) 0.36f else 0.22f
+                    val washR = maxOf(rect.width(), rect.height()) * 0.92f
+                    val coreA = if (focused) 0.42f else 0.26f
+                    val midA = if (focused) 0.18f else 0.10f
                     washPaint.shader = RadialGradient(
-                        rect.right - rect.width() * 0.08f,
-                        rect.bottom - rect.height() * 0.05f,
+                        rect.right - rect.width() * 0.10f,
+                        rect.bottom - rect.height() * 0.08f,
                         washR,
                         intArrayOf(
                             GlassTheme.withAlpha(accentColor, coreA),
                             GlassTheme.withAlpha(accentColor, midA),
                             GlassTheme.withAlpha(accentColor, 0f)
                         ),
-                        floatArrayOf(0f, 0.48f, 1f),
+                        floatArrayOf(0f, 0.46f, 1f),
                         Shader.TileMode.CLAMP
                     )
                 }
                 tintPaint.shader = LinearGradient(
                     rect.left, rect.bottom, rect.right, rect.top,
                     intArrayOf(
-                        GlassTheme.withAlpha(accentColor, if (cornerWash) 0.18f else 0.32f),
-                        GlassTheme.withAlpha(accentColor, 0.06f),
-                        GlassTheme.withAlpha(Color.WHITE, 0.06f)
+                        GlassTheme.withAlpha(accentColor, if (cornerWash) 0.12f else 0.20f),
+                        GlassTheme.withAlpha(accentColor, 0.04f),
+                        GlassTheme.withAlpha(Color.WHITE, 0.05f)
                     ),
                     floatArrayOf(0f, 0.55f, 1f),
                     Shader.TileMode.CLAMP
                 )
                 sheenPaint.shader = LinearGradient(
                     sheenRect.left, sheenRect.top, sheenRect.left, sheenRect.bottom,
-                    GlassTheme.withAlpha(Color.WHITE, if (focused) 0.24f else 0.12f),
+                    GlassTheme.withAlpha(Color.WHITE, if (focused) 0.14f else 0.07f),
                     GlassTheme.withAlpha(Color.WHITE, 0.0f),
                     Shader.TileMode.CLAMP
                 )
                 borderPaint.shader = LinearGradient(
                     rect.left, rect.top, rect.right, rect.bottom,
                     intArrayOf(
-                        0x55FFFFFF,
-                        0x1EFFFFFF,
-                        GlassTheme.withAlpha(accentColor, if (cornerWash) 0.42f else 0.18f)
+                        0x33FFFFFF,
+                        0x14FFFFFF,
+                        GlassTheme.withAlpha(accentColor, if (cornerWash) 0.26f else 0.12f)
                     ),
                     floatArrayOf(0f, 0.5f, 1f),
                     Shader.TileMode.CLAMP
@@ -210,8 +208,8 @@ class LiquidGlassDrawable(
                 )
                 if (cornerWash) {
                     val washR = maxOf(rect.width(), rect.height()) * 0.96f
-                    val coreA = if (focused) 0.52f else 0.36f
-                    val midA = if (focused) 0.24f else 0.14f
+                    val coreA = if (focused) 0.36f else 0.22f
+                    val midA = if (focused) 0.16f else 0.09f
                     washPaint.shader = RadialGradient(
                         rect.right - rect.width() * 0.08f,
                         rect.bottom - rect.height() * 0.05f,
@@ -228,8 +226,8 @@ class LiquidGlassDrawable(
                 tintPaint.shader = LinearGradient(
                     rect.left, rect.bottom, rect.right, rect.top,
                     intArrayOf(
-                        GlassTheme.withAlpha(accentColor, if (cornerWash) 0.10f else 0.18f),
-                        GlassTheme.withAlpha(accentColor, 0.03f),
+                        GlassTheme.withAlpha(accentColor, if (cornerWash) 0.08f else 0.14f),
+                        GlassTheme.withAlpha(accentColor, 0.02f),
                         GlassTheme.withAlpha(Color.WHITE, 0.0f)
                     ),
                     floatArrayOf(0f, 0.55f, 1f),
@@ -237,16 +235,16 @@ class LiquidGlassDrawable(
                 )
                 sheenPaint.shader = LinearGradient(
                     sheenRect.left, sheenRect.top, sheenRect.left, sheenRect.bottom,
-                    GlassTheme.withAlpha(Color.WHITE, if (focused) 0.52f else 0.36f),
+                    GlassTheme.withAlpha(Color.WHITE, if (focused) 0.48f else 0.32f),
                     GlassTheme.withAlpha(Color.WHITE, 0.0f),
                     Shader.TileMode.CLAMP
                 )
                 borderPaint.shader = LinearGradient(
                     rect.left, rect.top, rect.right, rect.bottom,
                     intArrayOf(
-                        0xEEFFFFFF.toInt(),
-                        0x66FFFFFF,
-                        GlassTheme.withAlpha(accentColor, if (cornerWash) 0.35f else 0.18f)
+                        0xDDFFFFFF.toInt(),
+                        0x55FFFFFF,
+                        GlassTheme.withAlpha(accentColor, if (cornerWash) 0.28f else 0.14f)
                     ),
                     floatArrayOf(0f, 0.5f, 1f),
                     Shader.TileMode.CLAMP
@@ -254,7 +252,7 @@ class LiquidGlassDrawable(
             }
         }
 
-        // 2. Clip ALL interior fills strictly to outer rounded rect (ZERO radius mismatch!)
+        // 2. Clip ALL interior fills strictly to outer rounded rect
         val save = canvas.save()
         clipPath.reset()
         clipPath.addRoundRect(rect, r, r, Path.Direction.CW)
@@ -267,16 +265,15 @@ class LiquidGlassDrawable(
 
         canvas.restoreToCount(save)
 
-        // 3. Outer border — unmistakable crisp thick focus ring when focused!
-        if (focused) {
-            // Subtle accent inner ring + bold bright white outer ring
-            val ringW = 4.2f
+        // 3. Hairline outer border (or crisp focus ring if not delegated to ElasticFocusOverlay)
+        if (focused && drawFocusRing) {
+            val ringW = 3.2f
             focusRingPaint.strokeWidth = ringW
-            focusRingPaint.color = if (darkMode) Color.WHITE else GlassTheme.ACCENT_AZURE
+            focusRingPaint.color = if (darkMode) 0xF2FFFFFF.toInt() else GlassTheme.ACCENT_AZURE
             innerRect.set(rect.left + ringW * 0.35f, rect.top + ringW * 0.35f, rect.right - ringW * 0.35f, rect.bottom - ringW * 0.35f)
             canvas.drawRoundRect(innerRect, (r - ringW * 0.35f).coerceAtLeast(1f), (r - ringW * 0.35f).coerceAtLeast(1f), focusRingPaint)
         } else {
-            borderPaint.strokeWidth = 1.5f
+            borderPaint.strokeWidth = 1.2f
             canvas.drawRoundRect(rect, r, r, borderPaint)
         }
     }

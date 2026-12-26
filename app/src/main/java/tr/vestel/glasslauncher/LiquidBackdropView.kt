@@ -41,12 +41,25 @@ class LiquidBackdropView(context: Context) : View(context) {
     private var ambientMode = false
     private var idleStopAtMs: Long = 0L
 
+    // Rotating 16:9 Cinema Backdrop state (with smooth 850ms crossfade)
+    private var curCinemaBmp: Bitmap? = null
+    private var prevCinemaBmp: Bitmap? = null
+    private var cinemaFadeStartMs: Long = 0L
+    private val cinemaFadeDurationMs: Long = 850L
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var buffer: Bitmap? = null
     private var bufferCanvas: Canvas? = null
     private val destRect = Rect()
+    private val srcRect = Rect()
     private val startTime = SystemClock.uptimeMillis()
+
+    private var lastVigW = -1
+    private var lastVigH = -1
+    private var lastVigDark = true
 
     private val bufW = 240
     private val bufH = 135
@@ -55,9 +68,9 @@ class LiquidBackdropView(context: Context) : View(context) {
         override fun run() {
             if (!running) return
             invalidate()
-            // Zero-CPU idle sleep: once color morph settles (~1.6s), pause until next focus/palette change.
-            // In Ambient/Screensaver mode, keep a gentle 15fps aurora drift.
+            // Zero-CPU idle sleep: once color morph / cinema crossfade settles, pause until next event.
             if (!ambientMode && SystemClock.uptimeMillis() >= idleStopAtMs) {
+                prevCinemaBmp = null
                 running = false
                 return
             }
@@ -69,6 +82,14 @@ class LiquidBackdropView(context: Context) : View(context) {
         buffer = Bitmap.createBitmap(bufW, bufH, Bitmap.Config.ARGB_8888)
         bufferCanvas = Canvas(buffer!!)
         setLayerType(LAYER_TYPE_NONE, null)
+    }
+
+    fun setCinemaBitmap(bmp: Bitmap?) {
+        if (bmp === curCinemaBmp) return
+        prevCinemaBmp = curCinemaBmp
+        curCinemaBmp = bmp
+        cinemaFadeStartMs = SystemClock.uptimeMillis()
+        wakeAnimation(cinemaFadeDurationMs + 250L)
     }
 
     fun setPalette(selected: GlassPalette) {
@@ -83,20 +104,20 @@ class LiquidBackdropView(context: Context) : View(context) {
             curOrb3 = tgtOrb3
             curOrb4 = tgtOrb4
         }
-        wakeAnimation(1600L)
+        wakeAnimation(1400L)
     }
 
     fun setDynamicIntensity(newIntensity: DynamicBgIntensity) {
         intensity = newIntensity
         recomputeTargets()
-        wakeAnimation(1600L)
+        wakeAnimation(1400L)
     }
 
     fun setFocusAmbientColor(color: Int, strength: Float = 0.75f) {
         if (lastAccentColor == color && running) return
         lastAccentColor = color
         recomputeTargets()
-        wakeAnimation(1600L)
+        wakeAnimation(1400L)
     }
 
     fun setAmbientMode(enabled: Boolean) {
@@ -111,8 +132,8 @@ class LiquidBackdropView(context: Context) : View(context) {
         }
     }
 
-    fun wakeAnimation(durationMs: Long = 1600L) {
-        idleStopAtMs = SystemClock.uptimeMillis() + durationMs
+    fun wakeAnimation(durationMs: Long = 1400L) {
+        idleStopAtMs = maxOf(idleStopAtMs, SystemClock.uptimeMillis() + durationMs)
         if (!running) {
             running = true
             removeCallbacks(frameRunnable)
@@ -123,7 +144,8 @@ class LiquidBackdropView(context: Context) : View(context) {
     }
 
     private fun recomputeTargets() {
-        val mix = intensity.blendFactor
+        // Keep Obsidian aesthetic restrained & flagship (never loud neon!)
+        val mix = (intensity.blendFactor * if (palette.isDark) 0.42f else 0.75f).coerceIn(0f, 1f)
         if (mix <= 0.01f || lastAccentColor == 0) {
             tgtBase = palette.baseColor
             tgtOrb1 = palette.blob1
@@ -133,15 +155,15 @@ class LiquidBackdropView(context: Context) : View(context) {
             return
         }
         val derived = GlassTheme.deriveAnalogousGradient(lastAccentColor, palette.isDark)
-        tgtBase = GlassTheme.blendColors(palette.baseColor, derived.base, mix)
+        tgtBase = GlassTheme.blendColors(palette.baseColor, derived.base, mix * 0.55f)
         tgtOrb1 = GlassTheme.blendColors(palette.blob1, derived.orb1, mix)
-        tgtOrb2 = GlassTheme.blendColors(palette.blob2, derived.orb2, mix)
-        tgtOrb3 = GlassTheme.blendColors(palette.blob3, derived.orb3, mix)
-        tgtOrb4 = GlassTheme.blendColors(palette.blob4, derived.orb4, mix)
+        tgtOrb2 = GlassTheme.blendColors(palette.blob2, derived.orb2, mix * 0.75f)
+        tgtOrb3 = GlassTheme.blendColors(palette.blob3, derived.orb3, mix * 0.75f)
+        tgtOrb4 = GlassTheme.blendColors(palette.blob4, derived.orb4, mix * 0.65f)
     }
 
     fun startAmbientAnimation() {
-        wakeAnimation(1800L)
+        wakeAnimation(1500L)
     }
 
     fun stopAmbientAnimation() {
@@ -159,63 +181,119 @@ class LiquidBackdropView(context: Context) : View(context) {
         val h = height
         if (w <= 0 || h <= 0) return
 
-        // Smooth ~500ms liquid color interpolation (lerp factor at 24fps)
-        val lerp = 0.11f
+        val lerp = 0.13f
         curBase = GlassTheme.blendColors(curBase, tgtBase, lerp)
         curOrb1 = GlassTheme.blendColors(curOrb1, tgtOrb1, lerp)
         curOrb2 = GlassTheme.blendColors(curOrb2, tgtOrb2, lerp)
         curOrb3 = GlassTheme.blendColors(curOrb3, tgtOrb3, lerp)
         curOrb4 = GlassTheme.blendColors(curOrb4, tgtOrb4, lerp)
 
+        val cinema = curCinemaBmp
+        val prevCinema = prevCinemaBmp
+
+        if (cinema != null) {
+            val elapsed = SystemClock.uptimeMillis() - cinemaFadeStartMs
+            val fadeP = (elapsed.toFloat() / cinemaFadeDurationMs.toFloat()).coerceIn(0f, 1f)
+
+            if (prevCinema != null && fadeP < 1f) {
+                bmpPaint.alpha = 255
+                drawCenterCrop(canvas, prevCinema, w, h)
+                bmpPaint.alpha = (fadeP * 255f).toInt().coerceIn(0, 255)
+                drawCenterCrop(canvas, cinema, w, h)
+            } else {
+                bmpPaint.alpha = 255
+                drawCenterCrop(canvas, cinema, w, h)
+            }
+
+            // Editorial Obsidian Cinema Vignette so clock, weather & tiles stay razor-sharp
+            if (w != lastVigW || h != lastVigH || palette.isDark != lastVigDark) {
+                lastVigW = w
+                lastVigH = h
+                lastVigDark = palette.isDark
+                vignettePaint.shader = android.graphics.LinearGradient(
+                    0f, 0f, 0f, h.toFloat(),
+                    if (palette.isDark) {
+                        intArrayOf(0xB8090B10.toInt(), 0x7A090B10.toInt(), 0xE6080A0F.toInt())
+                    } else {
+                        intArrayOf(0xCCEDF3FA.toInt(), 0x99EDF3FA.toInt(), 0xE8EDF3FA.toInt())
+                    },
+                    floatArrayOf(0f, 0.42f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), vignettePaint)
+
+            // Very subtle top-right ambient tint from focused app
+            if (lastAccentColor != 0 && intensity.blendFactor > 0.01f) {
+                drawOrb(
+                    canvas,
+                    cx = w * 0.80f,
+                    cy = h * 0.14f,
+                    radius = w * 0.46f,
+                    color = curOrb1,
+                    alpha = if (palette.isDark) 0.22f else 0.16f
+                )
+            }
+            return
+        }
+
+        // Pure Obsidian / Liquid Glass atmospheric backdrop (zero cinema image)
         val bc = bufferCanvas ?: return
         val bw = bufW.toFloat()
         val bh = bufH.toFloat()
-        val t = (SystemClock.uptimeMillis() - startTime) * 0.00018f
+        val t = (SystemClock.uptimeMillis() - startTime) * 0.00014f
 
         bc.drawColor(curBase)
 
-        // Orb 1: dominant app hue sweeping from upper-left
         drawOrb(
             bc,
-            cx = bw * (0.20f + 0.07f * sin(t * 1.1f)),
-            cy = bh * (0.22f + 0.06f * cos(t * 0.9f)),
+            cx = bw * (0.78f + 0.05f * cos(t * 0.9f)),
+            cy = bh * (0.16f + 0.05f * sin(t * 1.0f)),
             radius = bw * 0.56f,
             color = curOrb1,
-            alpha = if (palette.isDark) 0.92f else 0.94f
+            alpha = if (palette.isDark) 0.56f else 0.88f
         )
-
-        // Orb 2: +30° analogous hue floating upper-right
         drawOrb(
             bc,
-            cx = bw * (0.84f + 0.06f * cos(t * 0.8f)),
-            cy = bh * (0.26f + 0.08f * sin(t * 1.2f)),
-            radius = bw * 0.50f,
+            cx = bw * (0.18f + 0.06f * sin(t * 1.1f)),
+            cy = bh * (0.86f + 0.05f * cos(t * 0.8f)),
+            radius = bw * 0.52f,
             color = curOrb2,
-            alpha = if (palette.isDark) 0.82f else 0.88f
+            alpha = if (palette.isDark) 0.48f else 0.82f
         )
-
-        // Orb 3: -24° analogous hue glowing lower-left
         drawOrb(
             bc,
-            cx = bw * (0.26f + 0.08f * cos(t * 1.0f + 1.2f)),
-            cy = bh * (0.84f + 0.06f * sin(t * 0.7f)),
-            radius = bw * 0.54f,
+            cx = bw * (0.24f + 0.05f * cos(t * 0.7f + 1.2f)),
+            cy = bh * (0.20f + 0.05f * sin(t * 0.9f)),
+            radius = bw * 0.46f,
             color = curOrb3,
-            alpha = if (palette.isDark) 0.80f else 0.84f
+            alpha = if (palette.isDark) 0.36f else 0.78f
         )
-
-        // Orb 4: soft bridge hue lower-right
         drawOrb(
             bc,
-            cx = bw * (0.76f + 0.07f * sin(t * 0.85f + 2.0f)),
-            cy = bh * (0.78f + 0.07f * cos(t * 1.05f)),
-            radius = bw * 0.50f,
+            cx = bw * (0.76f + 0.05f * sin(t * 0.8f + 2.0f)),
+            cy = bh * (0.82f + 0.05f * cos(t * 1.0f)),
+            radius = bw * 0.46f,
             color = curOrb4,
-            alpha = if (palette.isDark) 0.78f else 0.82f
+            alpha = if (palette.isDark) 0.34f else 0.76f
         )
 
         destRect.set(0, 0, w, h)
         canvas.drawBitmap(buffer!!, null, destRect, paint)
+    }
+
+    private fun drawCenterCrop(canvas: Canvas, bmp: Bitmap, dstW: Int, dstH: Int) {
+        val bw = bmp.width
+        val bh = bmp.height
+        if (bw <= 0 || bh <= 0) return
+        val scale = maxOf(dstW.toFloat() / bw.toFloat(), dstH.toFloat() / bh.toFloat())
+        val cropW = (dstW / scale).toInt().coerceAtMost(bw)
+        val cropH = (dstH / scale).toInt().coerceAtMost(bh)
+        val left = (bw - cropW) / 2
+        val top = (bh - cropH) / 2
+        srcRect.set(left, top, left + cropW, top + cropH)
+        destRect.set(0, 0, dstW, dstH)
+        canvas.drawBitmap(bmp, srcRect, destRect, bmpPaint)
     }
 
     private fun drawOrb(

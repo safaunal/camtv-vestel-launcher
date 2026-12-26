@@ -114,6 +114,43 @@ enum class AmbientTimeout(
     }
 }
 
+enum class BackdropMode(
+    val id: String,
+    val title: String
+) {
+    CINEMA("cinema", "Film & Dizi Afişleri (Önerilen)"),
+    OBSIDIAN("obsidian", "Saf Obsidian Cam");
+
+    companion object {
+        fun fromId(id: String?): BackdropMode {
+            return values().firstOrNull { it.id == id } ?: CINEMA
+        }
+    }
+}
+
+enum class BackdropInterval(
+    val id: String,
+    val title: String,
+    val intervalMs: Long
+) {
+    MIN_5("5m", "5 Dakikada Bir", 5 * 60_000L),
+    MIN_15("15m", "15 Dakikada Bir (Önerilen)", 15 * 60_000L),
+    MIN_30("30m", "30 Dakikada Bir", 30 * 60_000L);
+
+    companion object {
+        fun fromId(id: String?): BackdropInterval {
+            return values().firstOrNull { it.id == id } ?: MIN_15
+        }
+    }
+}
+
+data class CinemaBackdropItem(
+    val id: String,
+    val title: String,
+    val year: String,
+    val imageUrl: String
+)
+
 enum class GlassPalette(
     val id: String,
     val title: String,
@@ -126,13 +163,53 @@ enum class GlassPalette(
 ) {
     AUTO(
         id = "auto",
-        title = "Otomatik (Gündüz Açık / Gece Koyu)",
+        title = "Otomatik (Gündüz Açık / Gece Obsidian)",
         isDark = false,
         baseColor = 0xFFEDF3FA.toInt(),
         blob1 = 0xFFC5E3FF.toInt(),
         blob2 = 0xFFCCF2EA.toInt(),
         blob3 = 0xFFFFE2D4.toInt(),
         blob4 = 0xFFDFD9FF.toInt()
+    ),
+    MIDNIGHT_GLASS(
+        id = "midnight",
+        title = "Koyu · Obsidian Cam (Önerilen)",
+        isDark = true,
+        baseColor = 0xFF090B10.toInt(),
+        blob1 = 0xFF172236.toInt(),
+        blob2 = 0xFF102430.toInt(),
+        blob3 = 0xFF1A1626.toInt(),
+        blob4 = 0xFF0F1826.toInt()
+    ),
+    BLACK_SEA_NIGHT(
+        id = "blacksea",
+        title = "Koyu · Karadeniz Gece",
+        isDark = true,
+        baseColor = 0xFF071018.toInt(),
+        blob1 = 0xFF0E3452.toInt(),
+        blob2 = 0xFF0D4044.toInt(),
+        blob3 = 0xFF132542.toInt(),
+        blob4 = 0xFF0C2030.toInt()
+    ),
+    GLACIER_NIGHT(
+        id = "glacier",
+        title = "Koyu · Kristal Buzul",
+        isDark = true,
+        baseColor = 0xFF080E16.toInt(),
+        blob1 = 0xFF113F63.toInt(),
+        blob2 = 0xFF165269.toInt(),
+        blob3 = 0xFF132A4F.toInt(),
+        blob4 = 0xFF0C3147.toInt()
+    ),
+    DARK_AURORA(
+        id = "aurora",
+        title = "Koyu · Karbon Aurora",
+        isDark = true,
+        baseColor = 0xFF0B0C12.toInt(),
+        blob1 = 0xFF2B1D4A.toInt(),
+        blob2 = 0xFF11383D.toInt(),
+        blob3 = 0xFF3A1B2E.toInt(),
+        blob4 = 0xFF142442.toInt()
     ),
     MORNING_PEARL(
         id = "pearl",
@@ -163,51 +240,11 @@ enum class GlassPalette(
         blob2 = 0xFFFFE0D0.toInt(),
         blob3 = 0xFFE6D0FA.toInt(),
         blob4 = 0xFFD0E3FF.toInt()
-    ),
-    MIDNIGHT_GLASS(
-        id = "midnight",
-        title = "Koyu · Gece Füme",
-        isDark = true,
-        baseColor = 0xFF0B111E.toInt(),
-        blob1 = 0xFF1E4C8A.toInt(),
-        blob2 = 0xFF115E63.toInt(),
-        blob3 = 0xFF3E2B6E.toInt(),
-        blob4 = 0xFF183658.toInt()
-    ),
-    BLACK_SEA_NIGHT(
-        id = "blacksea",
-        title = "Koyu · Karadeniz Gece",
-        isDark = true,
-        baseColor = 0xFF07131E.toInt(),
-        blob1 = 0xFF0D4E7A.toInt(),
-        blob2 = 0xFF0C5F5C.toInt(),
-        blob3 = 0xFF1C3566.toInt(),
-        blob4 = 0xFF0E2A40.toInt()
-    ),
-    DARK_AURORA(
-        id = "aurora",
-        title = "Koyu · Karbon Aurora",
-        isDark = true,
-        baseColor = 0xFF0E0E17.toInt(),
-        blob1 = 0xFF4F2B8A.toInt(),
-        blob2 = 0xFF105958.toInt(),
-        blob3 = 0xFF6B2A4D.toInt(),
-        blob4 = 0xFF1B3A75.toInt()
-    ),
-    GLACIER_NIGHT(
-        id = "glacier",
-        title = "Koyu · Kristal Buzul",
-        isDark = true,
-        baseColor = 0xFF07101C.toInt(),
-        blob1 = 0xFF12649E.toInt(),
-        blob2 = 0xFF1C87A8.toInt(),
-        blob3 = 0xFF173D78.toInt(),
-        blob4 = 0xFF0D4F6E.toInt()
     );
 
     companion object {
         fun fromId(id: String?): GlassPalette {
-            return values().firstOrNull { it.id == id } ?: AUTO
+            return values().firstOrNull { it.id == id } ?: MIDNIGHT_GLASS
         }
     }
 }
