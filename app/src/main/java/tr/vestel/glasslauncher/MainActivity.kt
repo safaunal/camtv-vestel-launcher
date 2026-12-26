@@ -61,7 +61,6 @@ class MainActivity : Activity() {
     private lateinit var weatherDescText: TextView
     private lateinit var weatherIconView: WeatherIconView
     private lateinit var wifiDotView: View
-    private lateinit var muteIconView: QuickIconView
     private lateinit var controlCaptionText: TextView
     private lateinit var focusAppTitleText: TextView
 
@@ -74,10 +73,6 @@ class MainActivity : Activity() {
     private var currentWeather: WeatherData? = null
     private var firstFavoriteView: View? = null
     private var lastFocusedBeforeModal: View? = null
-
-    private var volumeBarFill: View? = null
-    private var volumePercentText: TextView? = null
-    private var volumeMuteLabel: TextView? = null
 
     private val clockFormat = SimpleDateFormat("HH:mm", Locale("tr", "TR"))
     private val dateFormat = SimpleDateFormat("d MMMM EEEE", Locale("tr", "TR"))
@@ -175,7 +170,6 @@ class MainActivity : Activity() {
             backdropView.startAmbientAnimation()
         }
         updateClockAndStatus()
-        updateVolumeOverlayUi()
         mainHandler.removeCallbacks(clockTick)
         mainHandler.post(clockTick)
         mainHandler.removeCallbacks(weatherRefreshTick)
@@ -254,8 +248,6 @@ class MainActivity : Activity() {
             val cur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
             val muted = cur == 0 || audioManager.isStreamMute(AudioManager.STREAM_MUSIC)
             volumeHudView.showVolume(cur, max, muted)
-            updateVolumeOverlayUi()
-            updateClockAndStatus()
         } catch (_: Throwable) {
         }
     }
@@ -558,12 +550,6 @@ class MainActivity : Activity() {
             openSystemIntent(Settings.ACTION_BLUETOOTH_SETTINGS, Settings.ACTION_SETTINGS)
         }
         capsule.addView(btBtn)
-
-        val (volBtn, _) = makeControlButton(QuickIconView.IconType.VOLUME, "Ses Kontrol") {
-            showVolumeModal()
-        }
-        muteIconView = volBtn.tag as QuickIconView
-        capsule.addView(volBtn)
 
         val (appsBtn, _) = makeControlButton(QuickIconView.IconType.GRID, "Tüm Uygulamalar") {
             showAllAppsModal()
@@ -1039,10 +1025,6 @@ class MainActivity : Activity() {
         (wifiDotView.background as? GradientDrawable)?.setColor(
             if (online) GlassTheme.ACCENT_GREEN else GlassTheme.ACCENT_RED
         )
-
-        val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val muted = curVol == 0 || audioManager.isStreamMute(AudioManager.STREAM_MUSIC)
-        muteIconView.setIcon(if (muted) QuickIconView.IconType.MUTE else QuickIconView.IconType.VOLUME)
     }
 
     private fun isNetworkConnected(): Boolean {
@@ -1118,9 +1100,6 @@ class MainActivity : Activity() {
     }
 
     private fun closeModal() {
-        volumeBarFill = null
-        volumePercentText = null
-        volumeMuteLabel = null
         overlayHost.animate().alpha(0f).setDuration(150L).withEndAction {
             overlayHost.removeAllViews()
             overlayHost.visibility = View.GONE
@@ -1186,123 +1165,6 @@ class MainActivity : Activity() {
         }
         row.setOnClickListener { onClick() }
         return row
-    }
-
-    private fun showVolumeModal() {
-        val accent = GlassTheme.accentPrimary(isDark)
-        val panel = makeModalPanel(390f)
-        panel.addView(TextView(this).apply {
-            text = "Ses Kontrol"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(12f) })
-
-        val pct = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
-            setTextColor(accent)
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            gravity = Gravity.CENTER
-        }
-        volumePercentText = pct
-        panel.addView(pct, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(10f) })
-
-        val track = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                cornerRadius = dpF(8f)
-                setColor(GlassTheme.trackColor(isDark))
-            }
-        }
-        val fill = View(this).apply {
-            background = GradientDrawable().apply {
-                cornerRadius = dpF(8f)
-                setColor(accent)
-            }
-        }
-        volumeBarFill = fill
-        track.addView(fill, FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT))
-        panel.addView(track, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(13f)
-        ).apply { bottomMargin = dp(16f) })
-
-        val btnRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        val minusBtn = makeSquareModalButton(QuickIconView.IconType.MINUS) {
-            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0)
-            updateVolumeOverlayUi()
-            updateClockAndStatus()
-        }
-        val plusBtn = makeSquareModalButton(QuickIconView.IconType.PLUS) {
-            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0)
-            updateVolumeOverlayUi()
-            updateClockAndStatus()
-        }
-        val muteBtn = makeModalButton("Sessiz", QuickIconView.IconType.MUTE) {
-            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0)
-            updateVolumeOverlayUi()
-            updateClockAndStatus()
-        }
-        volumeMuteLabel = muteBtn.getChildAt(1) as? TextView
-        muteBtn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-            leftMargin = dp(10f)
-            rightMargin = dp(10f)
-        }
-
-        btnRow.addView(minusBtn)
-        btnRow.addView(muteBtn)
-        btnRow.addView(plusBtn)
-        panel.addView(btnRow, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
-
-        updateVolumeOverlayUi()
-        openModal(panel, plusBtn)
-    }
-
-    private fun makeSquareModalButton(icon: QuickIconView.IconType, onClick: () -> Unit): FrameLayout {
-        val accent = GlassTheme.accentPrimary(isDark)
-        val bg = LiquidGlassDrawable(dpF(15f), dpF(3f), accent, darkMode = isDark)
-        val btn = FrameLayout(this).apply {
-            background = bg
-            isFocusable = true
-            isClickable = true
-            layoutParams = LinearLayout.LayoutParams(dp(52f), dp(44f))
-        }
-        val ic = QuickIconView(this, icon).apply { setIconColor(accent) }
-        btn.addView(ic, FrameLayout.LayoutParams(dp(20f), dp(20f), Gravity.CENTER))
-        btn.setOnFocusChangeListener { v, f ->
-            bg.setFocusedState(f)
-            GlassTheme.animateFocus(v, f, 1.08f, 2f)
-        }
-        btn.setOnClickListener { onClick() }
-        return btn
-    }
-
-    private fun updateVolumeOverlayUi() {
-        val fill = volumeBarFill ?: return
-        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val cur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val muted = cur == 0 || audioManager.isStreamMute(AudioManager.STREAM_MUSIC)
-        val pct = if (muted) 0 else ((cur * 100f) / max).toInt()
-        volumePercentText?.text = if (muted) "Sessiz" else "%$pct"
-        volumeMuteLabel?.text = if (muted) "Sesi Aç" else "Sessiz"
-
-        val parent = fill.parent as? View ?: return
-        parent.post {
-            val lp = fill.layoutParams
-            lp.width = ((parent.width * pct) / 100f).toInt()
-            fill.layoutParams = lp
-        }
     }
 
     private fun showWeatherModal() {
@@ -1645,7 +1507,7 @@ class MainActivity : Activity() {
         })
 
         list.addView(TextView(this).apply {
-            text = "CamTV v1.5.1 · Vestel Google TV (Android 11) · Samsun, Atakum"
+            text = "CamTV v1.5.2 · Vestel Google TV (Android 11) · Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             gravity = Gravity.CENTER
