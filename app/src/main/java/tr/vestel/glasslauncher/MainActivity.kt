@@ -5,8 +5,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.net.ConnectivityManager
@@ -15,6 +17,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
@@ -49,20 +52,27 @@ class MainActivity : Activity() {
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var backdropView: LiquidBackdropView
-    private lateinit var favoritesRow: LinearLayout
-    private lateinit var inputsRow: LinearLayout
-    private lateinit var othersRow: LinearLayout
+    private lateinit var wideCardsRow: LinearLayout
+    private lateinit var dockRow: LinearLayout
     private lateinit var overlayHost: FrameLayout
     private lateinit var volumeHudView: VolumeHudView
 
+    // Top bar views
     private lateinit var clockText: TextView
-    private lateinit var dateText: TextView
-    private lateinit var weatherTempText: TextView
-    private lateinit var weatherDescText: TextView
+    private lateinit var weatherSummaryText: TextView
     private lateinit var weatherIconView: WeatherIconView
     private lateinit var wifiDotView: View
-    private lateinit var controlCaptionText: TextView
-    private lateinit var focusAppTitleText: TextView
+    private lateinit var navTabCaption: TextView
+
+    // Hero Spotlight views
+    private lateinit var heroGlass: LiquidGlassDrawable
+    private lateinit var heroLogoImage: ImageView
+    private lateinit var heroTitleText: TextView
+    private lateinit var heroSubText: TextView
+    private lateinit var heroActionBtn: LinearLayout
+    private lateinit var heroBannerImage: ImageView
+    private lateinit var heroBannerWrap: FrameLayout
+    private lateinit var heroIndicatorsRow: LinearLayout
 
     private var activePalette: GlassPalette = GlassPalette.MORNING_PEARL
     private var isDark: Boolean = false
@@ -71,16 +81,21 @@ class MainActivity : Activity() {
     private var otherApps: List<AppItem> = emptyList()
     private var tvInputs: List<TvInputItem> = emptyList()
     private var currentWeather: WeatherData? = null
-    private var firstFavoriteView: View? = null
+
+    private var firstDockView: View? = null
+    private var firstWideCardView: View? = null
     private var lastFocusedBeforeModal: View? = null
 
+    // Currently spotlighted item for Hero "Şimdi Aç" button
+    private var spotlightApp: AppItem? = null
+    private var spotlightInput: TvInputItem? = null
+
     private val clockFormat = SimpleDateFormat("HH:mm", Locale("tr", "TR"))
-    private val dateFormat = SimpleDateFormat("d MMMM EEEE", Locale("tr", "TR"))
+    private val dateFormat = SimpleDateFormat("d MMM EEE", Locale("tr", "TR"))
 
     private val clockTick = object : Runnable {
         override fun run() {
             updateClockAndStatus()
-            // Re-check AUTO day/night switch every tick
             if (prefs.getPalette() == GlassPalette.AUTO) {
                 val resolved = GlassTheme.resolveActivePalette(GlassPalette.AUTO)
                 if (resolved.isDark != isDark) {
@@ -150,11 +165,11 @@ class MainActivity : Activity() {
         buildRootLayout()
         updateClockAndStatus()
         applyWeatherToHeader(currentWeather)
-        renderFavorites()
-        renderInputs()
-        renderOthers()
+        renderWideCards()
+        renderDock()
+        restoreOrInitSpotlight()
         backdropView.startAmbientAnimation()
-        mainHandler.post { firstFavoriteView?.requestFocus() }
+        mainHandler.post { firstDockView?.requestFocus() }
     }
 
     override fun onResume() {
@@ -168,6 +183,7 @@ class MainActivity : Activity() {
             applyImmersiveUi()
             backdropView.setPalette(prefs.getPalette())
             backdropView.startAmbientAnimation()
+            renderWideCards()
         }
         updateClockAndStatus()
         mainHandler.removeCallbacks(clockTick)
@@ -197,7 +213,7 @@ class MainActivity : Activity() {
         if (overlayHost.childCount > 0) {
             closeModal()
         }
-        firstFavoriteView?.requestFocus()
+        firstDockView?.requestFocus()
     }
 
     @Deprecated("Deprecated in Java")
@@ -210,24 +226,18 @@ class MainActivity : Activity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val recentlyIntercepted =
-            android.os.SystemClock.uptimeMillis() - VolumeAccessibilityService.lastKeyInterceptMs < 120L
+            SystemClock.uptimeMillis() - VolumeAccessibilityService.lastKeyInterceptMs < 120L
         when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> {
-                if (!recentlyIntercepted) {
-                    adjustTvVolume(AudioManager.ADJUST_RAISE)
-                }
+                if (!recentlyIntercepted) adjustTvVolume(AudioManager.ADJUST_RAISE)
                 return true
             }
             KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                if (!recentlyIntercepted) {
-                    adjustTvVolume(AudioManager.ADJUST_LOWER)
-                }
+                if (!recentlyIntercepted) adjustTvVolume(AudioManager.ADJUST_LOWER)
                 return true
             }
             KeyEvent.KEYCODE_VOLUME_MUTE -> {
-                if (!recentlyIntercepted) {
-                    adjustTvVolume(AudioManager.ADJUST_TOGGLE_MUTE)
-                }
+                if (!recentlyIntercepted) adjustTvVolume(AudioManager.ADJUST_TOGGLE_MUTE)
                 return true
             }
             KeyEvent.KEYCODE_MENU -> {
@@ -242,7 +252,6 @@ class MainActivity : Activity() {
 
     private fun adjustTvVolume(direction: Int) {
         try {
-            // flags = 0 suppresses Vestel/Android's heavy laggy stock volume overlay
             audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
             val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
             val cur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -266,13 +275,17 @@ class MainActivity : Activity() {
             )
     }
 
+    // -------------------------------------------------------------------------
+    // CamTV v2.0 Root Layout (One UI / Tizen inspired + Liquid Glass)
+    // -------------------------------------------------------------------------
+
     private fun buildRootLayout() {
         rootFrame = FrameLayout(this).apply {
             clipChildren = false
             clipToPadding = false
         }
 
-        // Layer 1: Living pastel (Light) or deep smoked aurora (Dark) backdrop
+        // Layer 1: Living Analogous Liquid Glass Backdrop
         backdropView = LiquidBackdropView(this).apply {
             setDynamicIntensity(prefs.getDynamicBgIntensity())
             setPalette(prefs.getPalette())
@@ -285,86 +298,60 @@ class MainActivity : Activity() {
             )
         )
 
-        // Layer 2: Tuned to fit effortlessly inside 1080p TV (960x540dp) with ~48dp breathing room
-        val mainScroll = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            isFillViewport = true
-            clipChildren = false
-            clipToPadding = false
-        }
-
-        val content = LinearLayout(this).apply {
+        // Layer 2: Edge-to-edge 1080p (960x540dp) 4-band layout
+        val rootCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(36f), dp(20f), dp(36f), dp(18f))
+            setPadding(dp(34f), dp(16f), dp(34f), dp(12f))
         }
 
-        // Header Bar (~72dp)
-        content.addView(buildHeaderBar(), matchWrap(bottom = 14f))
+        // Band 1: 3-zone Top Bar (Left: Clock+Atakum | Center: Nav Pill | Right: Quick Controls)
+        rootCol.addView(buildTopBar(), matchWrap(bottom = 10f))
 
-        // Favorites section
-        val favHeader = LinearLayout(this).apply {
+        // Band 2: Cinematic Hero Spotlight Stage (~176dp)
+        rootCol.addView(buildHeroStage(), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(176f)
+        ).apply { bottomMargin = dp(12f) })
+
+        // Band 3: Wide 16:9 Cards Strip ("Son Açılanlar ve Girişler")
+        val midHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4f), 0, dp(4f), dp(5f))
         }
-        favHeader.addView(makeSectionTitle("Favori Uygulamalar"))
-
-        focusAppTitleText = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTextColor(GlassTheme.accentPrimary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setPadding(dp(10f), 0, 0, 0)
-            text = ""
-        }
-        favHeader.addView(focusAppTitleText)
-        favHeader.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-
-        val hintText = TextView(this).apply {
+        midHeader.addView(makeSectionTitle("Hızlı Erişim ve Girişler"))
+        midHeader.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        midHeader.addView(TextView(this).apply {
+            text = "Canlı TV · HDMI · Son Açılanlar"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(GlassTheme.inkTertiary(isDark))
-            text = "OK basılı tut: Düzenle"
+        })
+        rootCol.addView(midHeader, matchWrap())
+
+        val wideScroll = makeHorizontalStrip()
+        wideCardsRow = makeStripLinear()
+        wideScroll.addView(wideCardsRow)
+        rootCol.addView(wideScroll, matchWrap(bottom = 8f))
+
+        // Flexible breathing space pushing the Squircle Dock cleanly to bottom
+        rootCol.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        // Band 4: Bottom Circular/Squircle App Dock (focus-only floating labels!)
+        val dockScroll = makeHorizontalStrip()
+        dockRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(4f), dp(10f), dp(24f), dp(2f))
         }
-        favHeader.addView(hintText)
-        content.addView(favHeader, matchWrap())
+        dockScroll.addView(dockRow)
+        rootCol.addView(dockScroll, matchWrap())
 
-        val favScroll = makeHorizontalStrip()
-        favoritesRow = makeStripLinear()
-        favScroll.addView(favoritesRow)
-        content.addView(favScroll, matchWrap(bottom = 12f))
-
-        // TV Inputs & HDMI section
-        val inputsTitle = makeSectionTitle("Canlı TV ve Girişler").apply {
-            setPadding(dp(4f), 0, 0, dp(5f))
-        }
-        content.addView(inputsTitle, matchWrap())
-
-        val inputsScroll = makeHorizontalStrip()
-        inputsRow = makeStripLinear()
-        inputsScroll.addView(inputsRow)
-        content.addView(inputsScroll, matchWrap(bottom = 12f))
-
-        // Other Installed Apps section
-        val otherTitle = makeSectionTitle("Diğer Uygulamalar").apply {
-            setPadding(dp(4f), 0, 0, dp(5f))
-        }
-        content.addView(otherTitle, matchWrap())
-
-        val othersScroll = makeHorizontalStrip()
-        othersRow = makeStripLinear()
-        othersScroll.addView(othersRow)
-        content.addView(othersScroll, matchWrap())
-
-        mainScroll.addView(
-            content,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        )
         rootFrame.addView(
-            mainScroll,
+            rootCol,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -385,7 +372,7 @@ class MainActivity : Activity() {
             )
         )
 
-        // Layer 4: Zero-lag 60fps Floating Vertical Right-Edge Liquid Glass Volume HUD
+        // Layer 4: Right-Edge Vertical 60fps Liquid Glass Volume HUD
         volumeHudView = VolumeHudView(this).apply {
             applyTheme(isDark)
         }
@@ -403,130 +390,141 @@ class MainActivity : Activity() {
         setContentView(rootFrame)
     }
 
-    private fun buildHeaderBar(): LinearLayout {
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+    private fun buildTopBar(): FrameLayout {
+        val bar = FrameLayout(this).apply {
             clipChildren = false
             clipToPadding = false
         }
-
         val accent = GlassTheme.accentPrimary(isDark)
+
+        // LEFT: Compact Clock + Samsun, Atakum Weather Pill
         val weatherGlass = LiquidGlassDrawable(
-            cornerRadiusPx = dpF(24f),
-            shadowPadPx = dpF(7f),
+            cornerRadiusPx = dpF(22f),
+            shadowPadPx = dpF(5f),
             accentColor = accent,
             strongGlass = true,
             darkMode = isDark
         )
-        val infoPill = LinearLayout(this).apply {
+        val leftPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = weatherGlass
             isFocusable = true
             isClickable = true
-            setPadding(dp(20f), dp(10f), dp(22f), dp(10f))
-        }
-
-        val clockCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(15f), dp(7f), dp(16f), dp(7f))
         }
         clockText = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            includeFontPadding = false
-            letterSpacing = -0.02f
-            text = "00:00"
-        }
-        dateText = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTextColor(GlassTheme.inkSecondary(isDark))
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             includeFontPadding = false
-            setPadding(0, dp(2f), 0, 0)
-            text = "26 Aralık Cumartesi"
+            text = "00:00"
         }
-        clockCol.addView(clockText)
-        clockCol.addView(dateText)
-        infoPill.addView(clockCol)
+        leftPill.addView(clockText)
 
-        val div = View(this).apply {
+        leftPill.addView(View(this).apply {
             setBackgroundColor(GlassTheme.dividerColor(isDark))
-        }
-        infoPill.addView(div, LinearLayout.LayoutParams(dp(1f), dp(36f)).apply {
-            leftMargin = dp(18f)
-            rightMargin = dp(16f)
+        }, LinearLayout.LayoutParams(dp(1f), dp(20f)).apply {
+            leftMargin = dp(11f)
+            rightMargin = dp(9f)
         })
 
         weatherIconView = WeatherIconView(this)
-        infoPill.addView(weatherIconView, LinearLayout.LayoutParams(dp(36f), dp(36f)).apply {
-            rightMargin = dp(10f)
+        leftPill.addView(weatherIconView, LinearLayout.LayoutParams(dp(22f), dp(22f)).apply {
+            rightMargin = dp(6f)
         })
 
-        val weatherCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        weatherTempText = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
+        weatherSummaryText = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(GlassTheme.inkSecondary(isDark))
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             includeFontPadding = false
-            text = "--°"
+            text = "--° Atakum"
         }
-        weatherDescText = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTextColor(GlassTheme.inkSecondary(isDark))
-            includeFontPadding = false
-            setPadding(0, dp(2f), 0, 0)
-            text = "Samsun, Atakum"
-        }
-        weatherCol.addView(weatherTempText)
-        weatherCol.addView(weatherDescText)
-        infoPill.addView(weatherCol)
+        leftPill.addView(weatherSummaryText)
 
-        infoPill.setOnFocusChangeListener { v, hasFocus ->
+        leftPill.setOnFocusChangeListener { v, hasFocus ->
             weatherGlass.setFocusedState(hasFocus)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.04f, liftDp = 3f)
-            if (hasFocus) {
-                backdropView.setFocusAmbientColor(accent, if (isDark) 0.22f else 0.14f)
-            }
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.05f, liftDp = 2f)
         }
-        infoPill.setOnClickListener {
-            showWeatherModal()
-        }
+        leftPill.setOnClickListener { showWeatherModal() }
 
-        bar.addView(infoPill, LinearLayout.LayoutParams(
+        bar.addView(leftPill, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.START or Gravity.CENTER_VERTICAL
         ))
 
-        bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-
-        // Right: Quick Control Center Capsule (includes 1-tap Light/Dark toggle!)
-        val rightCol = LinearLayout(this).apply {
+        // CENTER: Floating One-UI Style Navigation Tab Capsule
+        val centerCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.END
+            gravity = Gravity.CENTER_HORIZONTAL
             clipChildren = false
             clipToPadding = false
         }
-
-        val controlsGlass = LiquidGlassDrawable(
+        val navGlass = LiquidGlassDrawable(
             cornerRadiusPx = dpF(26f),
-            shadowPadPx = dpF(7f),
+            shadowPadPx = dpF(6f),
             accentColor = accent,
             strongGlass = true,
             darkMode = isDark
         )
-        val capsule = LinearLayout(this).apply {
+        val navPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = controlsGlass
+            background = navGlass
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+            setPadding(dp(8f), dp(5f), dp(8f), dp(5f))
+        }
+
+        // Active Home pill button (white/frosted highlight just like reference!)
+        navPill.addView(makeNavTabButton(QuickIconView.IconType.HOME, "Senin İçin", active = true) {
+            firstDockView?.requestFocus()
+        })
+        navPill.addView(makeNavTabButton(QuickIconView.IconType.TV, "Canlı TV", active = false) {
+            val tuner = tvInputs.firstOrNull { it.kind == TvInputKind.TUNER }
+            if (tuner != null) inputRepo.launchInput(tuner) else toast("Canlı TV girişi bulunamadı")
+        })
+        navPill.addView(makeNavTabButton(QuickIconView.IconType.HDMI, "HDMI Girişleri", active = false) {
+            firstWideCardView?.requestFocus()
+        })
+        navPill.addView(makeNavTabButton(QuickIconView.IconType.GRID, "Tüm Uygulamalar", active = false) {
+            showAllAppsModal()
+        })
+
+        centerCol.addView(navPill)
+        navTabCaption = TextView(this).apply {
+            text = "Senin İçin"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(GlassTheme.inkSecondary(isDark))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            includeFontPadding = false
+            setPadding(0, dp(2f), 0, 0)
+        }
+        centerCol.addView(navTabCaption)
+
+        bar.addView(centerCol, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER
+        ))
+
+        // RIGHT: Minimal Quick Controls Capsule (Theme, Wi-Fi, Bluetooth, Settings)
+        val rightGlass = LiquidGlassDrawable(
+            cornerRadiusPx = dpF(24f),
+            shadowPadPx = dpF(5f),
+            accentColor = accent,
+            strongGlass = true,
+            darkMode = isDark
+        )
+        val rightCapsule = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rightGlass
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(7f), dp(5f), dp(7f), dp(5f))
         }
 
         val (modeBtn, _) = makeControlButton(
@@ -538,42 +536,677 @@ class MainActivity : Activity() {
             applyThemeAndRebuild()
             toast(if (next.isDark) "Koyu cam modu etkin" else "Açık cam modu etkin")
         }
-        capsule.addView(modeBtn)
+        rightCapsule.addView(modeBtn)
 
         val (wifiBtn, wifiDot) = makeControlButton(QuickIconView.IconType.WIFI, "Wi-Fi", showDot = true) {
             openSystemIntent(Settings.ACTION_WIFI_SETTINGS, Settings.ACTION_SETTINGS)
         }
         wifiDotView = wifiDot!!
-        capsule.addView(wifiBtn)
+        rightCapsule.addView(wifiBtn)
 
         val (btBtn, _) = makeControlButton(QuickIconView.IconType.BLUETOOTH, "Bluetooth") {
             openSystemIntent(Settings.ACTION_BLUETOOTH_SETTINGS, Settings.ACTION_SETTINGS)
         }
-        capsule.addView(btBtn)
-
-        val (appsBtn, _) = makeControlButton(QuickIconView.IconType.GRID, "Tüm Uygulamalar") {
-            showAllAppsModal()
-        }
-        capsule.addView(appsBtn)
+        rightCapsule.addView(btBtn)
 
         val (setBtn, _) = makeControlButton(QuickIconView.IconType.SETTINGS, "Ayarlar") {
             showSettingsModal()
         }
-        capsule.addView(setBtn)
+        rightCapsule.addView(setBtn)
 
-        rightCol.addView(capsule)
+        bar.addView(rightCapsule, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.END or Gravity.CENTER_VERTICAL
+        ))
 
-        controlCaptionText = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(GlassTheme.inkSecondary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setPadding(0, dp(1f), dp(12f), 0)
-            text = " "
-        }
-        rightCol.addView(controlCaptionText)
-
-        bar.addView(rightCol)
         return bar
+    }
+
+    private fun makeNavTabButton(
+        iconType: QuickIconView.IconType,
+        caption: String,
+        active: Boolean,
+        onClick: () -> Unit
+    ): FrameLayout {
+        val accent = GlassTheme.accentPrimary(isDark)
+        val pillBg = GradientDrawable().apply {
+            cornerRadius = dpF(18f)
+            setColor(
+                if (active) {
+                    if (isDark) 0xEEFFFFFF.toInt() else 0xFFFFFFFF.toInt()
+                } else {
+                    Color.TRANSPARENT
+                }
+            )
+        }
+        val btn = FrameLayout(this).apply {
+            background = pillBg
+            isFocusable = true
+            isClickable = true
+            layoutParams = LinearLayout.LayoutParams(dp(if (active) 50f else 42f), dp(34f)).apply {
+                leftMargin = dp(2f)
+                rightMargin = dp(2f)
+            }
+        }
+        val icon = QuickIconView(this, iconType).apply {
+            setIconColor(if (active) GlassTheme.ACCENT_AZURE else GlassTheme.inkPrimary(isDark))
+        }
+        btn.addView(icon, FrameLayout.LayoutParams(dp(19f), dp(19f), Gravity.CENTER))
+
+        btn.setOnFocusChangeListener { v, hasFocus ->
+            if (hasFocus) {
+                pillBg.setColor(if (isDark) 0xF5FFFFFF.toInt() else 0xFFFFFFFF.toInt())
+                icon.setIconColor(GlassTheme.ACCENT_AZURE)
+                navTabCaption.text = caption
+            } else {
+                pillBg.setColor(
+                    if (active) {
+                        if (isDark) 0xEEFFFFFF.toInt() else 0xFFFFFFFF.toInt()
+                    } else Color.TRANSPARENT
+                )
+                icon.setIconColor(if (active) GlassTheme.ACCENT_AZURE else GlassTheme.inkPrimary(isDark))
+                if (navTabCaption.text == caption) navTabCaption.text = "Senin İçin"
+            }
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.10f, liftDp = 1.5f)
+        }
+        btn.setOnClickListener { onClick() }
+        return btn
+    }
+
+    private fun buildHeroStage(): FrameLayout {
+        val accent = GlassTheme.accentPrimary(isDark)
+        heroGlass = LiquidGlassDrawable(
+            cornerRadiusPx = dpF(26f),
+            shadowPadPx = dpF(6f),
+            accentColor = accent,
+            strongGlass = true,
+            darkMode = isDark,
+            cornerWash = true
+        )
+        val stage = FrameLayout(this).apply {
+            background = heroGlass
+            clipChildren = true
+            clipToPadding = false
+        }
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(30f), dp(18f), dp(28f), dp(18f))
+        }
+
+        // Left: Brand Emblem + Big Title + Subtitle + "Şimdi Aç" Pill + Indicator Dashes
+        val leftCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        heroLogoImage = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        titleRow.addView(heroLogoImage, LinearLayout.LayoutParams(dp(42f), dp(42f)).apply {
+            rightMargin = dp(12f)
+        })
+
+        heroTitleText = TextView(this).apply {
+            text = "CamTV"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 27f)
+            setTextColor(GlassTheme.inkPrimary(isDark))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        titleRow.addView(heroTitleText)
+        leftCol.addView(titleRow)
+
+        heroSubText = TextView(this).apply {
+            text = "Favori uygulamaların ve canlı yayınların tek ekranda"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(GlassTheme.inkSecondary(isDark))
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(5f), 0, dp(14f))
+        }
+        leftCol.addView(heroSubText)
+
+        // "Şimdi Aç" (Watch Now) Glass Pill Button
+        val ctaBg = LiquidGlassDrawable(
+            cornerRadiusPx = dpF(20f),
+            shadowPadPx = dpF(3f),
+            accentColor = accent,
+            strongGlass = true,
+            darkMode = isDark
+        )
+        heroActionBtn = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = ctaBg
+            isFocusable = true
+            isClickable = true
+            setPadding(dp(24f), dp(9f), dp(24f), dp(9f))
+        }
+        heroActionBtn.addView(TextView(this).apply {
+            text = "▶   Şimdi Aç"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(GlassTheme.inkPrimary(isDark))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            includeFontPadding = false
+        })
+        heroActionBtn.setOnFocusChangeListener { v, hasFocus ->
+            ctaBg.setFocusedState(hasFocus)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.07f, liftDp = 2f)
+        }
+        heroActionBtn.setOnClickListener {
+            val app = spotlightApp
+            val input = spotlightInput
+            if (app != null) {
+                launchAndRecordApp(app)
+            } else if (input != null) {
+                if (!inputRepo.launchInput(input)) toast("${input.label} açılamadı")
+            }
+        }
+        leftCol.addView(heroActionBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        // Carousel Indicator Dashes (like reference "— — — —")
+        heroIndicatorsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4f), dp(12f), 0, 0)
+        }
+        leftCol.addView(heroIndicatorsRow)
+
+        row.addView(leftCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.15f))
+
+        // Right: Framed Cinematic Banner / Visual Artwork
+        heroBannerWrap = FrameLayout(this).apply {
+            outlineProvider = roundedOutline(dpF(20f))
+            clipToOutline = true
+            background = GradientDrawable().apply {
+                cornerRadius = dpF(20f)
+                setColor(if (isDark) 0x22FFFFFF else 0x44FFFFFF)
+            }
+        }
+        heroBannerImage = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        heroBannerWrap.addView(heroBannerImage, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        row.addView(heroBannerWrap, LinearLayout.LayoutParams(dp(260f), dp(134f)).apply {
+            leftMargin = dp(20f)
+        })
+
+        stage.addView(row, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        return stage
+    }
+
+    private fun updateHeroSpotlightApp(app: AppItem, dockIndex: Int = -1) {
+        spotlightApp = app
+        spotlightInput = null
+
+        heroGlass.setAccentColor(app.accentColor)
+        backdropView.setFocusAmbientColor(app.accentColor, 0.75f)
+        heroTitleText.text = app.label
+        heroSubText.text = subtitleForApp(app)
+
+        if (app.icon != null) {
+            heroLogoImage.visibility = View.VISIBLE
+            heroLogoImage.setImageDrawable(app.icon)
+        } else {
+            heroLogoImage.visibility = View.GONE
+        }
+
+        if (app.banner != null) {
+            heroBannerWrap.visibility = View.VISIBLE
+            heroBannerImage.scaleType = ImageView.ScaleType.CENTER_CROP
+            heroBannerImage.setPadding(0, 0, 0, 0)
+            heroBannerImage.setImageDrawable(app.banner)
+        } else if (app.icon != null) {
+            heroBannerWrap.visibility = View.VISIBLE
+            heroBannerImage.scaleType = ImageView.ScaleType.FIT_CENTER
+            val p = dp(24f)
+            heroBannerImage.setPadding(p, p, p, p)
+            heroBannerImage.setImageDrawable(app.icon)
+        } else {
+            heroBannerWrap.visibility = View.INVISIBLE
+        }
+
+        updateHeroIndicators(dockIndex)
+    }
+
+    private fun updateHeroSpotlightInput(input: TvInputItem) {
+        spotlightApp = null
+        spotlightInput = input
+
+        val accent = if (input.kind == TvInputKind.TUNER) GlassTheme.ACCENT_TEAL else GlassTheme.accentPrimary(isDark)
+        heroGlass.setAccentColor(accent)
+        backdropView.setFocusAmbientColor(accent, 0.75f)
+        heroLogoImage.visibility = View.GONE
+        heroTitleText.text = input.label
+        heroSubText.text = if (input.kind == TvInputKind.TUNER) {
+            "Uydu ve karasal canlı televizyon kanalları"
+        } else if (input.isConnected) {
+            "${input.label} bağlı — doğrudan geçiş yapmak için OK bas"
+        } else {
+            "${input.label} harici görüntü girişi"
+        }
+        heroBannerWrap.visibility = View.INVISIBLE
+        updateHeroIndicators(-1)
+    }
+
+    private fun updateHeroIndicators(activeIdx: Int) {
+        heroIndicatorsRow.removeAllViews()
+        val count = pinnedApps.size.coerceIn(1, 5)
+        for (i in 0 until count) {
+            val active = (i == activeIdx) || (activeIdx < 0 && i == 0)
+            val dash = View(this).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dpF(3f)
+                    setColor(
+                        if (active) {
+                            if (isDark) Color.WHITE else GlassTheme.ACCENT_AZURE
+                        } else {
+                            if (isDark) 0x44FFFFFF else 0x3318304D
+                        }
+                    )
+                }
+            }
+            heroIndicatorsRow.addView(dash, LinearLayout.LayoutParams(
+                dp(if (active) 34f else 18f),
+                dp(4f)
+            ).apply { rightMargin = dp(6f) })
+        }
+    }
+
+    private fun subtitleForApp(app: AppItem): String {
+        val k = (app.packageName + " " + app.label).lowercase(Locale.ROOT)
+        return when {
+            k.contains("youtube") -> "Videolar, canlı yayınlar, müzik ve aboneliklerin"
+            k.contains("nuvio") -> "Film, dizi ve kişisel izleme arşivin"
+            k.contains("bein") || k.contains("digiturk") -> "Süper Lig, canlı spor ve film kanalları"
+            k.contains("netflix") -> "Diziler, filmler ve özel yapımlar"
+            k.contains("prime") -> "Prime Video filmleri ve orijinal diziler"
+            k.contains("disney") -> "Disney, Pixar, Marvel ve Star Wars"
+            k.contains("spotify") -> "Müzik, podcast ve çalma listelerin"
+            k.contains("vending") -> "Yeni TV uygulamaları ve güncellemeler"
+            else -> "Başlatmak için OK bas · Düzenlemek için basılı tut"
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Wide 16:9 Cards Strip (Inputs + Recently Opened Apps)
+    // -------------------------------------------------------------------------
+
+    private fun renderWideCards() {
+        wideCardsRow.removeAllViews()
+        firstWideCardView = null
+
+        val allApps = (pinnedApps + otherApps).distinctBy { it.packageName }
+        val recentPkgs = prefs.getRecentPackages()
+        val recentApps = recentPkgs.mapNotNull { pkg -> allApps.firstOrNull { it.packageName == pkg } }.take(3)
+
+        // 1. Live TV / Tuner first
+        val tuner = tvInputs.firstOrNull { it.kind == TvInputKind.TUNER }
+        if (tuner != null) {
+            val v = buildWideInputCard(tuner)
+            if (firstWideCardView == null) firstWideCardView = v
+            wideCardsRow.addView(v)
+        }
+
+        // 2. Recently launched apps as rich 16:9 cards
+        recentApps.forEach { app ->
+            val v = buildWideAppCard(app)
+            if (firstWideCardView == null) firstWideCardView = v
+            wideCardsRow.addView(v)
+        }
+
+        // 3. HDMI 1-3 inputs
+        tvInputs.filter { it.kind != TvInputKind.TUNER }.forEach { input ->
+            val v = buildWideInputCard(input)
+            if (firstWideCardView == null) firstWideCardView = v
+            wideCardsRow.addView(v)
+        }
+    }
+
+    private fun buildWideInputCard(input: TvInputItem): View {
+        val accent = if (input.kind == TvInputKind.TUNER) GlassTheme.ACCENT_TEAL else GlassTheme.accentPrimary(isDark)
+        val glass = LiquidGlassDrawable(
+            cornerRadiusPx = dpF(20f),
+            shadowPadPx = dpF(5f),
+            accentColor = accent,
+            darkMode = isDark,
+            cornerWash = true
+        )
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = glass
+            isFocusable = true
+            isClickable = true
+            setPadding(dp(20f), dp(14f), dp(20f), dp(14f))
+            layoutParams = LinearLayout.LayoutParams(dp(212f), dp(104f)).apply {
+                rightMargin = dp(12f)
+            }
+        }
+
+        val iconWrap = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(GlassTheme.withAlpha(accent, if (isDark) 0.24f else 0.16f))
+            }
+        }
+        val icon = QuickIconView(
+            this,
+            if (input.kind == TvInputKind.TUNER) QuickIconView.IconType.TV else QuickIconView.IconType.HDMI
+        ).apply { setIconColor(accent) }
+        iconWrap.addView(icon, FrameLayout.LayoutParams(dp(24f), dp(24f), Gravity.CENTER))
+        card.addView(iconWrap, LinearLayout.LayoutParams(dp(44f), dp(44f)).apply {
+            rightMargin = dp(14f)
+        })
+
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        col.addView(TextView(this).apply {
+            text = input.label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(GlassTheme.inkPrimary(isDark))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        val subRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4f), 0, 0)
+        }
+        if (input.isConnected) {
+            subRow.addView(View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(GlassTheme.ACCENT_GREEN)
+                }
+            }, LinearLayout.LayoutParams(dp(7f), dp(7f)).apply { rightMargin = dp(6f) })
+        }
+        subRow.addView(TextView(this).apply {
+            text = input.subLabel
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(if (input.isConnected) GlassTheme.ACCENT_GREEN else GlassTheme.inkTertiary(isDark))
+            includeFontPadding = false
+        })
+        col.addView(subRow)
+        card.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        card.setOnFocusChangeListener { v, hasFocus ->
+            glass.setFocusedState(hasFocus)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 4f)
+            if (hasFocus) updateHeroSpotlightInput(input)
+        }
+        card.setOnClickListener {
+            if (!inputRepo.launchInput(input)) toast("${input.label} açılamadı")
+        }
+        return card
+    }
+
+    private fun buildWideAppCard(app: AppItem): View {
+        val glass = LiquidGlassDrawable(
+            cornerRadiusPx = dpF(20f),
+            shadowPadPx = dpF(5f),
+            accentColor = app.accentColor,
+            darkMode = isDark,
+            cornerWash = true
+        )
+        val container = FrameLayout(this).apply {
+            background = glass
+            isFocusable = true
+            isClickable = true
+            isLongClickable = true
+            layoutParams = LinearLayout.LayoutParams(dp(212f), dp(104f)).apply {
+                rightMargin = dp(12f)
+            }
+        }
+        val innerPad = dp(11f)
+        if (app.banner != null) {
+            val imgWrap = FrameLayout(this).apply {
+                outlineProvider = roundedOutline(dpF(14f))
+                clipToOutline = true
+            }
+            imgWrap.addView(ImageView(this).apply {
+                setImageDrawable(app.banner)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            container.addView(imgWrap, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ).apply { setMargins(innerPad, innerPad, innerPad, innerPad) })
+        } else {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(20f), dp(14f), dp(20f), dp(14f))
+            }
+            row.addView(ImageView(this).apply {
+                if (app.icon != null) setImageDrawable(app.icon)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { rightMargin = dp(14f) })
+
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(TextView(this).apply {
+                text = app.label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextColor(GlassTheme.inkPrimary(isDark))
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            col.addView(TextView(this).apply {
+                text = "Son Açılan"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTextColor(GlassTheme.inkTertiary(isDark))
+            })
+            row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            container.addView(row, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+        }
+
+        container.setOnFocusChangeListener { v, hasFocus ->
+            glass.setFocusedState(hasFocus)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 4f)
+            if (hasFocus) updateHeroSpotlightApp(app)
+        }
+        container.setOnClickListener { launchAndRecordApp(app) }
+        container.setOnLongClickListener { showAppOptionsModal(app); true }
+        return container
+    }
+
+    // -------------------------------------------------------------------------
+    // Bottom Row: Circular / Squircle App Dock (Focus-only Floating Label!)
+    // -------------------------------------------------------------------------
+
+    private fun renderDock() {
+        dockRow.removeAllViews()
+        firstDockView = null
+
+        val dockApps = (pinnedApps + otherApps).distinctBy { it.packageName }.take(14)
+        dockApps.forEachIndexed { idx, app ->
+            val item = buildSquircleDockItem(app, idx)
+            if (idx == 0) firstDockView = item
+            dockRow.addView(item)
+        }
+
+        // "+" All Apps Squircle Tile
+        dockRow.addView(buildDockMoreItem())
+    }
+
+    private fun buildSquircleDockItem(app: AppItem, index: Int): View {
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            isFocusable = true
+            isClickable = true
+            isLongClickable = true
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = LinearLayout.LayoutParams(dp(78f), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                rightMargin = dp(8f)
+            }
+        }
+
+        val glass = LiquidGlassDrawable(
+            cornerRadiusPx = dpF(24f),
+            shadowPadPx = dpF(4f),
+            accentColor = app.accentColor,
+            darkMode = isDark,
+            cornerWash = true
+        )
+        val squircle = FrameLayout(this).apply {
+            background = glass
+            clipChildren = true
+        }
+        val iconImg = ImageView(this).apply {
+            if (app.icon != null) setImageDrawable(app.icon)
+            else if (app.banner != null) setImageDrawable(app.banner)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        squircle.addView(iconImg, FrameLayout.LayoutParams(dp(38f), dp(38f), Gravity.CENTER))
+        wrapper.addView(squircle, LinearLayout.LayoutParams(dp(68f), dp(68f)))
+
+        // Focus-only floating label underneath (invisible until focused!)
+        val label = TextView(this).apply {
+            text = app.label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(GlassTheme.inkPrimary(isDark))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            alpha = 0f
+            setPadding(0, dp(4f), 0, 0)
+        }
+        wrapper.addView(label, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(18f)
+        ))
+
+        wrapper.setOnFocusChangeListener { _, hasFocus ->
+            glass.setFocusedState(hasFocus)
+            GlassTheme.animateFocus(squircle, hasFocus, scaleUp = 1.16f, liftDp = 6f)
+            label.animate().cancel()
+            label.animate().alpha(if (hasFocus) 1f else 0f).setDuration(150L).start()
+            if (hasFocus) {
+                updateHeroSpotlightApp(app, index)
+            }
+        }
+        wrapper.setOnClickListener { launchAndRecordApp(app) }
+        wrapper.setOnLongClickListener {
+            showAppOptionsModal(app)
+            true
+        }
+        return wrapper
+    }
+
+    private fun buildDockMoreItem(): View {
+        val accent = GlassTheme.accentPrimary(isDark)
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            isFocusable = true
+            isClickable = true
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = LinearLayout.LayoutParams(dp(78f), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                rightMargin = dp(8f)
+            }
+        }
+        val glass = LiquidGlassDrawable(
+            cornerRadiusPx = dpF(24f),
+            shadowPadPx = dpF(4f),
+            accentColor = accent,
+            darkMode = isDark
+        )
+        val squircle = FrameLayout(this).apply { background = glass }
+        val ic = QuickIconView(this, QuickIconView.IconType.GRID).apply { setIconColor(accent) }
+        squircle.addView(ic, FrameLayout.LayoutParams(dp(24f), dp(24f), Gravity.CENTER))
+        wrapper.addView(squircle, LinearLayout.LayoutParams(dp(68f), dp(68f)))
+
+        val label = TextView(this).apply {
+            text = "Tümü"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(GlassTheme.inkPrimary(isDark))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            alpha = 0f
+            setPadding(0, dp(4f), 0, 0)
+        }
+        wrapper.addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(18f)))
+
+        wrapper.setOnFocusChangeListener { _, hasFocus ->
+            glass.setFocusedState(hasFocus)
+            GlassTheme.animateFocus(squircle, hasFocus, scaleUp = 1.16f, liftDp = 6f)
+            label.animate().cancel()
+            label.animate().alpha(if (hasFocus) 1f else 0f).setDuration(150L).start()
+        }
+        wrapper.setOnClickListener { showAllAppsModal() }
+        return wrapper
+    }
+
+    // -------------------------------------------------------------------------
+    // Shared Helpers, Data Reload & Controls
+    // -------------------------------------------------------------------------
+
+    private fun launchAndRecordApp(app: AppItem) {
+        if (appRepo.launchApp(app)) {
+            prefs.recordAppLaunch(app.packageName)
+        } else {
+            toast("${app.label} açılamadı")
+        }
+    }
+
+    private fun reloadAppsAndInputsAsync() {
+        ioExecutor.execute {
+            val (pinned, others) = appRepo.loadApps()
+            val inputs = inputRepo.loadInputs()
+            mainHandler.post {
+                val hadFocus = currentFocus
+                pinnedApps = pinned
+                otherApps = others
+                tvInputs = inputs
+                renderWideCards()
+                renderDock()
+                restoreOrInitSpotlight()
+                if (hadFocus == null || !hadFocus.isShown) {
+                    firstDockView?.requestFocus()
+                }
+            }
+        }
+    }
+
+    private fun restoreOrInitSpotlight() {
+        val first = pinnedApps.firstOrNull() ?: otherApps.firstOrNull()
+        if (first != null) {
+            updateHeroSpotlightApp(first, 0)
+        } else {
+            tvInputs.firstOrNull()?.let { updateHeroSpotlightInput(it) }
+        }
     }
 
     private fun makeControlButton(
@@ -584,7 +1217,7 @@ class MainActivity : Activity() {
     ): Pair<FrameLayout, View?> {
         val accent = GlassTheme.accentPrimary(isDark)
         val btnBg = LiquidGlassDrawable(
-            cornerRadiusPx = dpF(17f),
+            cornerRadiusPx = dpF(15f),
             shadowPadPx = dpF(2f),
             accentColor = accent,
             darkMode = isDark
@@ -593,15 +1226,15 @@ class MainActivity : Activity() {
             background = btnBg
             isFocusable = true
             isClickable = true
-            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply {
-                leftMargin = dp(3f)
-                rightMargin = dp(3f)
+            layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f)).apply {
+                leftMargin = dp(2f)
+                rightMargin = dp(2f)
             }
         }
         val icon = QuickIconView(this, iconType).apply {
             setIconColor(GlassTheme.inkPrimary(isDark))
         }
-        btn.addView(icon, FrameLayout.LayoutParams(dp(20f), dp(20f), Gravity.CENTER))
+        btn.addView(icon, FrameLayout.LayoutParams(dp(18f), dp(18f), Gravity.CENTER))
         btn.tag = icon
 
         var dotView: View? = null
@@ -612,9 +1245,9 @@ class MainActivity : Activity() {
                     setColor(GlassTheme.ACCENT_GREEN)
                 }
             }
-            btn.addView(dotView, FrameLayout.LayoutParams(dp(7f), dp(7f), Gravity.TOP or Gravity.END).apply {
-                topMargin = dp(6f)
-                rightMargin = dp(6f)
+            btn.addView(dotView, FrameLayout.LayoutParams(dp(6.5f), dp(6.5f), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(5f)
+                rightMargin = dp(5f)
             })
         }
 
@@ -622,10 +1255,8 @@ class MainActivity : Activity() {
             btnBg.setFocusedState(hasFocus)
             icon.setIconColor(if (hasFocus) accent else GlassTheme.inkPrimary(isDark))
             GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.12f, liftDp = 2f)
-            controlCaptionText.text = if (hasFocus) caption else " "
-            if (hasFocus) {
-                backdropView.setFocusAmbientColor(accent, if (isDark) 0.22f else 0.14f)
-            }
+            if (hasFocus) navTabCaption.text = caption
+            else if (navTabCaption.text == caption) navTabCaption.text = "Senin İçin"
         }
         btn.setOnClickListener { onClick() }
         return Pair(btn, dotView)
@@ -634,10 +1265,9 @@ class MainActivity : Activity() {
     private fun makeSectionTitle(text: String): TextView {
         return TextView(this).apply {
             this.text = text
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTextColor(GlassTheme.inkPrimary(isDark))
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            letterSpacing = 0.01f
         }
     }
 
@@ -660,367 +1290,12 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun reloadAppsAndInputsAsync() {
-        ioExecutor.execute {
-            val (pinned, others) = appRepo.loadApps()
-            val inputs = inputRepo.loadInputs()
-            mainHandler.post {
-                val hadFocus = currentFocus
-                pinnedApps = pinned
-                otherApps = others
-                tvInputs = inputs
-                renderFavorites()
-                renderInputs()
-                renderOthers()
-                if (hadFocus == null || !hadFocus.isShown) {
-                    firstFavoriteView?.requestFocus()
-                }
-            }
-        }
-    }
-
-    private fun renderFavorites() {
-        favoritesRow.removeAllViews()
-        firstFavoriteView = null
-
-        if (pinnedApps.isEmpty()) {
-            val empty = TextView(this).apply {
-                text = "Henüz sabitlenmiş uygulama yok. Tüm Uygulamalar'dan ekleyebilirsin."
-                setTextColor(GlassTheme.inkSecondary(isDark))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setPadding(dp(16f), dp(24f), dp(16f), dp(24f))
-            }
-            favoritesRow.addView(empty)
-            return
-        }
-
-        pinnedApps.forEachIndexed { idx, app ->
-            val card = buildAppCard(app, large = true)
-            if (idx == 0) firstFavoriteView = card
-            favoritesRow.addView(card)
-        }
-
-        favoritesRow.addView(
-            buildActionTile(
-                title = "Uygulama Ekle",
-                subtitle = "Tüm Liste",
-                icon = QuickIconView.IconType.PLUS,
-                widthDp = 112f,
-                heightDp = 108f
-            ) { showAllAppsModal() }
-        )
-    }
-
-    private fun renderInputs() {
-        inputsRow.removeAllViews()
-        tvInputs.forEach { input ->
-            inputsRow.addView(buildInputCard(input))
-        }
-    }
-
-    private fun renderOthers() {
-        othersRow.removeAllViews()
-        val preview = otherApps.take(12)
-        preview.forEach { app ->
-            othersRow.addView(buildAppCard(app, large = false))
-        }
-        if (otherApps.size > preview.size || otherApps.isEmpty()) {
-            othersRow.addView(
-                buildActionTile(
-                    title = "Tümü (${otherApps.size + pinnedApps.size})",
-                    subtitle = "Aç",
-                    icon = QuickIconView.IconType.GRID,
-                    widthDp = 118f,
-                    heightDp = 74f
-                ) { showAllAppsModal() }
-            )
-        }
-    }
-
-    private fun buildAppCard(app: AppItem, large: Boolean): View {
-        val cardW = if (large) dp(162f) else dp(132f)
-        val cardH = if (large) dp(108f) else dp(74f)
-        val radius = dpF(if (large) 20f else 16f)
-        val pad = dpF(if (large) 6f else 4.5f)
-
-        val glass = LiquidGlassDrawable(
-            cornerRadiusPx = radius,
-            shadowPadPx = pad,
-            accentColor = app.accentColor,
-            darkMode = isDark,
-            cornerWash = true
-        )
-
-        val container = FrameLayout(this).apply {
-            background = glass
-            isFocusable = true
-            isClickable = true
-            isLongClickable = true
-            clipChildren = true
-            layoutParams = LinearLayout.LayoutParams(cardW, cardH).apply {
-                rightMargin = dp(if (large) 11f else 9f)
-            }
-        }
-
-        val innerPad = pad.toInt() + dp(if (large) 7f else 5f)
-        if (app.banner != null && large) {
-            val imgWrap = FrameLayout(this).apply {
-                outlineProvider = roundedOutline(dpF(14f))
-                clipToOutline = true
-            }
-            val bannerImg = ImageView(this).apply {
-                setImageDrawable(app.banner)
-                scaleType = ImageView.ScaleType.CENTER_CROP
-            }
-            imgWrap.addView(bannerImg, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            ))
-            val lp = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            ).apply {
-                setMargins(innerPad, innerPad, innerPad, innerPad + dp(13f))
-            }
-            container.addView(imgWrap, lp)
-
-            val label = TextView(this).apply {
-                text = app.label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTextColor(GlassTheme.inkPrimary(isDark))
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                gravity = Gravity.CENTER
-                includeFontPadding = false
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }
-            container.addView(label, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM
-            ).apply {
-                setMargins(dp(10f), 0, dp(10f), pad.toInt() + dp(5f))
-            })
-        } else {
-            val col = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(innerPad, innerPad - dp(1f), innerPad, innerPad - dp(1f))
-            }
-
-            // Option C: clean frameless logo floating directly on the corner-washed frosted glass
-            val iconSize = dp(if (large) 44f else 28f)
-            val iconView = ImageView(this).apply {
-                if (app.icon != null) setImageDrawable(app.icon)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-            }
-            col.addView(iconView, LinearLayout.LayoutParams(iconSize, iconSize).apply {
-                bottomMargin = dp(if (large) 8f else 5f)
-            })
-
-            val label = TextView(this).apply {
-                text = app.label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (large) 12.5f else 11f)
-                setTextColor(GlassTheme.inkPrimary(isDark))
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                gravity = Gravity.CENTER
-                includeFontPadding = false
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }
-            col.addView(label, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
-            container.addView(col, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            ))
-        }
-
-        if (app.isPinned && large) {
-            val pinBadge = QuickIconView(this, QuickIconView.IconType.STAR).apply {
-                setIconColor(GlassTheme.withAlpha(app.accentColor, if (isDark) 0.95f else 0.85f))
-            }
-            container.addView(pinBadge, FrameLayout.LayoutParams(dp(11f), dp(11f), Gravity.TOP or Gravity.END).apply {
-                topMargin = pad.toInt() + dp(5f)
-                rightMargin = pad.toInt() + dp(7f)
-            })
-        }
-
-        container.setOnFocusChangeListener { v, hasFocus ->
-            glass.setFocusedState(hasFocus)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = if (large) 1.07f else 1.06f, liftDp = if (large) 6f else 4f)
-            if (hasFocus) {
-                focusAppTitleText.text = if (app.isPinned) "• ${app.label}" else ""
-                backdropView.setFocusAmbientColor(app.accentColor, if (isDark) 0.28f else 0.20f)
-            }
-        }
-
-        container.setOnClickListener {
-            if (!appRepo.launchApp(app)) toast("${app.label} açılamadı")
-        }
-        container.setOnLongClickListener {
-            showAppOptionsModal(app)
-            true
-        }
-        return container
-    }
-
-    private fun buildInputCard(input: TvInputItem): View {
-        val accent = if (input.kind == TvInputKind.TUNER) GlassTheme.ACCENT_TEAL else GlassTheme.accentPrimary(isDark)
-        val glass = LiquidGlassDrawable(
-            cornerRadiusPx = dpF(16f),
-            shadowPadPx = dpF(4.5f),
-            accentColor = accent,
-            darkMode = isDark
-        )
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = glass
-            isFocusable = true
-            isClickable = true
-            setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
-            layoutParams = LinearLayout.LayoutParams(dp(174f), dp(62f)).apply {
-                rightMargin = dp(10f)
-            }
-        }
-
-        val iconBg = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(GlassTheme.withAlpha(accent, if (isDark) 0.24f else 0.14f))
-            }
-        }
-        val icon = QuickIconView(
-            this,
-            if (input.kind == TvInputKind.TUNER) QuickIconView.IconType.TV else QuickIconView.IconType.HDMI
-        ).apply { setIconColor(accent) }
-        iconBg.addView(icon, FrameLayout.LayoutParams(dp(19f), dp(19f), Gravity.CENTER))
-        card.addView(iconBg, LinearLayout.LayoutParams(dp(34f), dp(34f)).apply {
-            rightMargin = dp(11f)
-        })
-
-        val textCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val title = TextView(this).apply {
-            text = input.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            includeFontPadding = false
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        val subRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(2f), 0, 0)
-        }
-        if (input.isConnected) {
-            val dot = View(this).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(GlassTheme.ACCENT_GREEN)
-                }
-            }
-            subRow.addView(dot, LinearLayout.LayoutParams(dp(6f), dp(6f)).apply {
-                rightMargin = dp(5f)
-            })
-        }
-        val sub = TextView(this).apply {
-            text = input.subLabel
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            setTextColor(if (input.isConnected) GlassTheme.ACCENT_GREEN else GlassTheme.inkTertiary(isDark))
-            includeFontPadding = false
-            maxLines = 1
-        }
-        subRow.addView(sub)
-        textCol.addView(title)
-        textCol.addView(subRow)
-        card.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-        card.setOnFocusChangeListener { v, hasFocus ->
-            glass.setFocusedState(hasFocus)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 4f)
-            if (hasFocus) {
-                backdropView.setFocusAmbientColor(accent, if (isDark) 0.24f else 0.16f)
-            }
-        }
-        card.setOnClickListener {
-            if (!inputRepo.launchInput(input)) {
-                toast("${input.label} girişi TV tarafından açılamadı")
-            }
-        }
-        return card
-    }
-
-    private fun buildActionTile(
-        title: String,
-        subtitle: String,
-        icon: QuickIconView.IconType,
-        widthDp: Float,
-        heightDp: Float,
-        onClick: () -> Unit
-    ): View {
-        val accent = GlassTheme.accentPrimary(isDark)
-        val glass = LiquidGlassDrawable(
-            cornerRadiusPx = dpF(18f),
-            shadowPadPx = dpF(4.5f),
-            accentColor = accent,
-            darkMode = isDark
-        )
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = glass
-            isFocusable = true
-            isClickable = true
-            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
-            layoutParams = LinearLayout.LayoutParams(dp(widthDp), dp(heightDp)).apply {
-                rightMargin = dp(9f)
-            }
-        }
-        val ic = QuickIconView(this, icon).apply { setIconColor(accent) }
-        col.addView(ic, LinearLayout.LayoutParams(dp(22f), dp(22f)).apply { bottomMargin = dp(5f) })
-        col.addView(TextView(this).apply {
-            text = title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            includeFontPadding = false
-            gravity = Gravity.CENTER
-            maxLines = 1
-        })
-        col.addView(TextView(this).apply {
-            text = subtitle
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setTextColor(GlassTheme.inkTertiary(isDark))
-            includeFontPadding = false
-            setPadding(0, dp(2f), 0, 0)
-            gravity = Gravity.CENTER
-        })
-        col.setOnFocusChangeListener { v, hasFocus ->
-            glass.setFocusedState(hasFocus)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.07f, liftDp = 4f)
-        }
-        col.setOnClickListener { onClick() }
-        return col
-    }
-
     // -------------------------------------------------------------------------
     // Weather & Status
     // -------------------------------------------------------------------------
 
     private fun updateClockAndStatus() {
-        val now = Date()
-        clockText.text = clockFormat.format(now)
-        dateText.text = dateFormat.format(now)
-            .replaceFirstChar { it.uppercase(Locale("tr", "TR")) }
-
+        clockText.text = clockFormat.format(Date())
         val online = isNetworkConnected()
         (wifiDotView.background as? GradientDrawable)?.setColor(
             if (online) GlassTheme.ACCENT_GREEN else GlassTheme.ACCENT_RED
@@ -1056,17 +1331,15 @@ class MainActivity : Activity() {
     private fun applyWeatherToHeader(data: WeatherData?) {
         if (data == null) {
             weatherIconView.setCondition(2, true)
-            weatherTempText.text = "--°"
-            weatherDescText.text = "Samsun, Atakum"
+            weatherSummaryText.text = "${dateFormat.format(Date())} · Atakum"
             return
         }
         weatherIconView.setCondition(data.weatherCode, data.isDay)
-        weatherTempText.text = "${data.temperatureC}°"
-        weatherDescText.text = "Atakum · ${WeatherRepository.describeCode(data.weatherCode)}"
+        weatherSummaryText.text = "${data.temperatureC}° Atakum"
     }
 
     // -------------------------------------------------------------------------
-    // Liquid Glass Modals (Light & Dark aware, D-Pad safe)
+    // Liquid Glass Modals (Weather, App Options, All Apps, Settings)
     // -------------------------------------------------------------------------
 
     private fun openModal(cardView: View, initialFocus: View?) {
@@ -1363,11 +1636,7 @@ class MainActivity : Activity() {
                 ).apply { bottomMargin = dp(9f) }
             }
             chunk.forEach { app ->
-                val card = buildAppCard(app, large = false)
-                card.layoutParams = LinearLayout.LayoutParams(0, dp(82f), 1f).apply {
-                    leftMargin = dp(4f)
-                    rightMargin = dp(4f)
-                }
+                val card = buildDrawerAppCard(app)
                 if (firstFocus == null) firstFocus = card
                 row.addView(card)
             }
@@ -1386,6 +1655,49 @@ class MainActivity : Activity() {
         ))
 
         openModal(panel, firstFocus)
+    }
+
+    private fun buildDrawerAppCard(app: AppItem): View {
+        val glass = LiquidGlassDrawable(
+            cornerRadiusPx = dpF(16f),
+            shadowPadPx = dpF(4f),
+            accentColor = app.accentColor,
+            darkMode = isDark,
+            cornerWash = true
+        )
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = glass
+            isFocusable = true
+            isClickable = true
+            isLongClickable = true
+            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            layoutParams = LinearLayout.LayoutParams(0, dp(82f), 1f).apply {
+                leftMargin = dp(4f)
+                rightMargin = dp(4f)
+            }
+        }
+        col.addView(ImageView(this).apply {
+            if (app.icon != null) setImageDrawable(app.icon)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(dp(30f), dp(30f)).apply { bottomMargin = dp(5f) })
+        col.addView(TextView(this).apply {
+            text = app.label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(GlassTheme.inkPrimary(isDark))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        col.setOnFocusChangeListener { v, hasFocus ->
+            glass.setFocusedState(hasFocus)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 3f)
+        }
+        col.setOnClickListener { closeModal(); launchAndRecordApp(app) }
+        col.setOnLongClickListener { showAppOptionsModal(app); true }
+        return col
     }
 
     private fun showSettingsModal() {
@@ -1507,7 +1819,7 @@ class MainActivity : Activity() {
         })
 
         list.addView(TextView(this).apply {
-            text = "CamTV v1.5.3 · Vestel Google TV (Android 11) · Samsun, Atakum"
+            text = "CamTV v2.0 · Vestel Google TV (Android 11) · Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             gravity = Gravity.CENTER

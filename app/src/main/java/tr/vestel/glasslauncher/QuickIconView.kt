@@ -34,7 +34,8 @@ class QuickIconView(
         PLUS,
         MINUS,
         SUN,
-        MOON
+        MOON,
+        HOME
     }
 
     private var iconColor: Int = GlassTheme.INK_PRIMARY
@@ -229,6 +230,24 @@ class QuickIconView(
                 cut.addCircle(cx + s * 0.14f, cy - s * 0.10f, s * 0.24f, Path.Direction.CW)
                 moon.op(cut, Path.Op.DIFFERENCE)
                 canvas.drawPath(moon, paint)
+                paint.style = Paint.Style.STROKE
+            }
+            IconType.HOME -> {
+                paint.style = Paint.Style.FILL
+                path.reset()
+                path.moveTo(cx, cy - s * 0.32f)
+                path.lineTo(cx + s * 0.34f, cy - s * 0.02f)
+                path.lineTo(cx + s * 0.24f, cy - s * 0.02f)
+                path.lineTo(cx + s * 0.24f, cy + s * 0.30f)
+                path.lineTo(cx + s * 0.07f, cy + s * 0.30f)
+                path.lineTo(cx + s * 0.07f, cy + s * 0.10f)
+                path.lineTo(cx - s * 0.07f, cy + s * 0.10f)
+                path.lineTo(cx - s * 0.07f, cy + s * 0.30f)
+                path.lineTo(cx - s * 0.24f, cy + s * 0.30f)
+                path.lineTo(cx - s * 0.24f, cy - s * 0.02f)
+                path.lineTo(cx - s * 0.34f, cy - s * 0.02f)
+                path.close()
+                canvas.drawPath(path, paint)
                 paint.style = Paint.Style.STROKE
             }
         }

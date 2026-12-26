@@ -14,7 +14,20 @@ class PrefsStore(context: Context) {
         private const val KEY_CUSTOMIZED = "pins_customized"
         private const val KEY_PALETTE = "glass_palette"
         private const val KEY_DYNAMIC_BG = "dynamic_bg_intensity"
+        private const val KEY_RECENT_LIST = "recent_packages_csv"
         private const val KEY_WEATHER_JSON = "weather_cache_json"
+    }
+
+    fun getRecentPackages(): List<String> {
+        val raw = prefs.getString(KEY_RECENT_LIST, null) ?: return emptyList()
+        if (raw.isBlank()) return emptyList()
+        return raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun recordAppLaunch(packageName: String) {
+        val list = getRecentPackages().filter { it != packageName }.toMutableList()
+        list.add(0, packageName)
+        prefs.edit().putString(KEY_RECENT_LIST, list.take(6).joinToString("|")).apply()
     }
 
     fun getDynamicBgIntensity(): DynamicBgIntensity {
