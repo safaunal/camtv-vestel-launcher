@@ -15,11 +15,9 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 
 /**
- * Global 60fps Liquid Glass Volume HUD service for Android 11 Google TV.
- * 1) Programmatically enforces FLAG_REQUEST_FILTER_KEY_EVENTS via setServiceInfo() so
- *    Android TV 11 intercepts hardware Volume Up/Down/Mute BEFORE VolumeDialogImpl appears.
- * 2) Also listens to android.media.VOLUME_CHANGED_ACTION as a guaranteed fallback if the
- *    OEM remote/CEC routes volume directly to AudioService.
+ * Global V1 Ultra-Slim 60fps Liquid Glass Volume HUD Service.
+ * Zero-overhead while idle: attaches the overlay to WindowManager ONLY when volume changes
+ * and immediately detaches it once auto-hidden so YouTube/Nuvio/beIN have 0% extra GPU load!
  */
 class VolumeAccessibilityService : AccessibilityService() {
 
@@ -43,7 +41,6 @@ class VolumeAccessibilityService : AccessibilityService() {
 
     private val volumeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            // Skip if onKeyEvent already updated the HUD within the last 180ms
             if (SystemClock.uptimeMillis() - lastKeyInterceptMs < 180L) return
             showCurrentVolumeHud()
         }
@@ -55,7 +52,6 @@ class VolumeAccessibilityService : AccessibilityService() {
         prefs = PrefsStore(this)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
-        // Explicitly re-apply FLAG_REQUEST_FILTER_KEY_EVENTS for Android 11 TV ROMs
         try {
             val info = serviceInfo ?: AccessibilityServiceInfo()
             info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
@@ -79,15 +75,13 @@ class VolumeAccessibilityService : AccessibilityService() {
         }
 
         isRunning = true
-        ensureOverlayAttached()
+        // Do NOT attach overlay at idle — zero SurfaceFlinger/GPU footprint when watching video!
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // No-op
     }
 
     override fun onInterrupt() {
-        // No-op
     }
 
     override fun onKeyEvent(event: KeyEvent?): Boolean {
@@ -109,7 +103,6 @@ class VolumeAccessibilityService : AccessibilityService() {
             }
             handleGlobalVolume(direction)
         }
-        // Consume both ACTION_DOWN and ACTION_UP to suppress stock VolumeDialogImpl
         return true
     }
 
@@ -143,10 +136,11 @@ class VolumeAccessibilityService : AccessibilityService() {
             val hud = VolumeHudView(this).apply {
                 val resolved = GlassTheme.resolveActivePalette(prefs.getPalette())
                 applyTheme(resolved.isDark)
+                onAutoHidden = { detachOverlayOnly() }
             }
             val lp = WindowManager.LayoutParams(
-                GlassTheme.dpInt(this, 92f),
-                GlassTheme.dpInt(this, 302f),
+                GlassTheme.dpInt(this, 60f),
+                GlassTheme.dpInt(this, 268f),
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -154,7 +148,7 @@ class VolumeAccessibilityService : AccessibilityService() {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                x = GlassTheme.dpInt(this@VolumeAccessibilityService, 8f)
+                x = GlassTheme.dpInt(this@VolumeAccessibilityService, 14f)
                 y = 0
             }
             windowManager.addView(hud, lp)
@@ -165,14 +159,7 @@ class VolumeAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun detachOverlay() {
-        if (receiverRegistered) {
-            try {
-                unregisterReceiver(volumeReceiver)
-            } catch (_: Throwable) {
-            }
-            receiverRegistered = false
-        }
+    private fun detachOverlayOnly() {
         val hud = hudView
         if (isOverlayAttached && hud != null) {
             try {
@@ -184,15 +171,26 @@ class VolumeAccessibilityService : AccessibilityService() {
         isOverlayAttached = false
     }
 
+    private fun cleanupAll() {
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(volumeReceiver)
+            } catch (_: Throwable) {
+            }
+            receiverRegistered = false
+        }
+        detachOverlayOnly()
+    }
+
     override fun onUnbind(intent: Intent?): Boolean {
         isRunning = false
-        detachOverlay()
+        cleanupAll()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         isRunning = false
-        detachOverlay()
+        cleanupAll()
         super.onDestroy()
     }
 }

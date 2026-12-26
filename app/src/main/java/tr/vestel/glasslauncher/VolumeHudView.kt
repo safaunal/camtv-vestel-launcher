@@ -14,16 +14,18 @@ import android.view.View
 import android.view.animation.DecelerateInterpolator
 
 /**
- * Modern visionOS / iOS 26 inspired Vertical Right-Edge Liquid Glass Volume HUD.
- * - Snaps to full opacity immediately (0ms entrance fade) so Vestel's underlying stock
- *   VolumeDialogImpl never flashes through during entrance.
- * - Renders a wide recessed glass channel with luminous liquid fill, specular meniscus edge,
- *   dynamic 1/2/3-wave speaker glyph, and crisp numeric readout at 60fps with zero layout passes.
+ * V1 Ultra-Slim Liquid Glass Vertical Volume HUD (56x264dp):
+ * - Sleek narrow frosted capsule with 6dp luminous liquid line, crisp top number,
+ *   and dynamic bottom speaker/mute icon.
+ * - Snaps opaque at 0ms on show to avoid stock VolumeDialogImpl flashing through.
+ * - Invokes onAutoHidden callback when dismissed so VolumeAccessibilityService can detach
+ *   the overlay from WindowManager — zero GPU texture/SurfaceFlinger overhead in YouTube/apps!
  */
 class VolumeHudView(context: Context) : View(context) {
 
+    var onAutoHidden: (() -> Unit)? = null
+
     private var isDark: Boolean = false
-    private var accentColor: Int = GlassTheme.ACCENT_AZURE
     private var animatedProgress: Float = 0.45f
     private var targetProgress: Float = 0.45f
     private var displayPercent: Int = 45
@@ -35,9 +37,9 @@ class VolumeHudView(context: Context) : View(context) {
     private val rect = RectF()
     private val shadowRect = RectF()
     private val sheenRect = RectF()
-    private val wellRect = RectF()
+    private val trackRect = RectF()
     private val fillRect = RectF()
-    private val meniscusRect = RectF()
+    private val glowRect = RectF()
     private val arcRect = RectF()
     private val speakerPath = Path()
     private val clipPath = Path()
@@ -46,10 +48,9 @@ class VolumeHudView(context: Context) : View(context) {
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val wellPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val wellStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val meniscusPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
@@ -66,12 +67,13 @@ class VolumeHudView(context: Context) : View(context) {
     private val autoHideRunnable = Runnable {
         animate()
             .alpha(0f)
-            .translationX(GlassTheme.dp(context, 18f))
-            .setDuration(240L)
+            .translationX(GlassTheme.dp(context, 14f))
+            .setDuration(220L)
             .setInterpolator(smoothInterpolator)
             .withEndAction {
                 visibility = GONE
                 translationX = 0f
+                onAutoHidden?.invoke()
             }
             .start()
     }
@@ -80,12 +82,11 @@ class VolumeHudView(context: Context) : View(context) {
         visibility = GONE
         alpha = 1f
         translationX = 0f
-        setLayerType(LAYER_TYPE_HARDWARE, null)
+        setLayerType(LAYER_TYPE_NONE, null)
     }
 
-    fun applyTheme(dark: Boolean, accent: Int = GlassTheme.accentPrimary(dark)) {
+    fun applyTheme(dark: Boolean) {
         isDark = dark
-        accentColor = accent
         cachedW = -1
         invalidate()
     }
@@ -97,28 +98,26 @@ class VolumeHudView(context: Context) : View(context) {
         displayPercent = if (isMuted) 0 else ((current * 100f) / safeMax).toInt().coerceIn(0, 100)
         targetProgress = newTarget
 
-        // Instant 0ms opaque cover so stock VolumeDialogImpl underneath never flashes through!
+        // Instant 0ms opaque entrance
         removeCallbacks(autoHideRunnable)
         animate().cancel()
         if (visibility != VISIBLE || alpha < 1f || translationX != 0f) {
             translationX = 0f
             alpha = 1f
             visibility = VISIBLE
-            // Subtle micro-pop on the glass pill itself while already 100% opaque
             scaleX = 0.96f
             scaleY = 0.98f
             animate()
                 .scaleX(1f)
                 .scaleY(1f)
-                .setDuration(140L)
+                .setDuration(130L)
                 .setInterpolator(smoothInterpolator)
                 .start()
         }
 
-        // Smooth 60fps liquid level glide
         barAnimator?.cancel()
         barAnimator = ValueAnimator.ofFloat(animatedProgress, targetProgress).apply {
-            duration = 120L
+            duration = 115L
             interpolator = smoothInterpolator
             addUpdateListener {
                 animatedProgress = it.animatedValue as Float
@@ -128,7 +127,6 @@ class VolumeHudView(context: Context) : View(context) {
         }
 
         invalidate()
-        // 3.4s cleanly outlasts stock Android 11 VolumeDialogImpl's 3.0s timeout
         postDelayed(autoHideRunnable, 3400L)
     }
 
@@ -143,9 +141,9 @@ class VolumeHudView(context: Context) : View(context) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        val pad = GlassTheme.dp(context, 6f)
+        val pad = GlassTheme.dp(context, 4f)
         rect.set(pad, pad, w - pad, h - pad)
-        val r = GlassTheme.dp(context, 34f).coerceAtMost(rect.width() * 0.5f)
+        val r = rect.width() * 0.5f
 
         if (cachedW != width || cachedH != height || cachedDark != isDark) {
             cachedW = width
@@ -154,119 +152,87 @@ class VolumeHudView(context: Context) : View(context) {
             rebuildShaders()
         }
 
-        // 1. Soft floating elevation shadow
-        shadowPaint.color = if (isDark) 0x78000000 else 0x2618304D
-        shadowRect.set(rect.left - 1f, rect.top + pad * 0.45f, rect.right + 1f, rect.bottom + pad * 0.65f)
+        // 1. Soft shadow
+        shadowPaint.color = if (isDark) 0x72000000 else 0x2418304D
+        shadowRect.set(rect.left - 1f, rect.top + pad * 0.4f, rect.right + 1f, rect.bottom + pad * 0.6f)
         canvas.drawRoundRect(shadowRect, r, r, shadowPaint)
 
-        // 2. High-opacity frosted Liquid Glass shell (completely masks stock bar underneath)
-        canvas.drawRoundRect(rect, r, r, bodyPaint)
+        // 2. Clipped frosted capsule body + top specular sheen (zero radius mismatch)
+        val save = canvas.save()
+        clipPath.reset()
+        clipPath.addRoundRect(rect, r, r, Path.Direction.CW)
+        canvas.clipPath(clipPath)
 
-        // 3. Top liquid specular reflection
-        sheenRect.set(rect.left + 2f, rect.top + 2f, rect.right - 2f, rect.top + rect.height() * 0.28f)
-        canvas.drawRoundRect(sheenRect, r - 2f, r - 2f, sheenPaint)
+        canvas.drawRect(rect, bodyPaint)
+        sheenRect.set(rect.left, rect.top, rect.right, rect.top + rect.height() * 0.28f)
+        canvas.drawRect(sheenRect, sheenPaint)
+        canvas.restoreToCount(save)
 
-        // 4. Crisp outer dual-refraction border
-        borderPaint.strokeWidth = GlassTheme.dp(context, 1.5f)
+        // 3. Crisp outer border
+        borderPaint.strokeWidth = GlassTheme.dp(context, 1.3f)
         canvas.drawRoundRect(rect, r, r, borderPaint)
 
         val cx = rect.centerX()
 
-        // 5. Top clean numeric readout (or "Sessiz")
-        textPaint.textSize = GlassTheme.dp(context, if (isMuted) 12f else 15.5f)
+        // 4. Top clean numeric level
+        textPaint.textSize = GlassTheme.dp(context, if (isMuted) 10.5f else 13.5f)
         textPaint.color = if (isMuted) GlassTheme.ACCENT_RED else GlassTheme.inkPrimary(isDark)
-        val labelText = if (isMuted) "Sessiz" else "$displayPercent"
-        canvas.drawText(labelText, cx, rect.top + GlassTheme.dp(context, 30f), textPaint)
+        val labelText = if (isMuted) "—" else "$displayPercent"
+        canvas.drawText(labelText, cx, rect.top + GlassTheme.dp(context, 26f), textPaint)
 
-        // 6. Wide visionOS-style recessed vertical liquid channel
-        val wellW = GlassTheme.dp(context, 40f)
-        val wellR = GlassTheme.dp(context, 20f)
-        val wellTop = rect.top + GlassTheme.dp(context, 44f)
-        val wellBottom = rect.bottom - GlassTheme.dp(context, 52f)
-        wellRect.set(cx - wellW * 0.5f, wellTop, cx + wellW * 0.5f, wellBottom)
+        // 5. V1 Ultra-slim 6dp vertical luminous liquid line
+        val trackW = GlassTheme.dp(context, 6.5f)
+        val trackR = trackW * 0.5f
+        val trackTop = rect.top + GlassTheme.dp(context, 38f)
+        val trackBottom = rect.bottom - GlassTheme.dp(context, 44f)
+        trackRect.set(cx - trackW * 0.5f, trackTop, cx + trackW * 0.5f, trackBottom)
+        trackPaint.color = if (isDark) 0x2EFFFFFF else 0x2218304D
+        canvas.drawRoundRect(trackRect, trackR, trackR, trackPaint)
 
-        wellPaint.color = if (isDark) 0x55060A14 else 0x1A18304D
-        canvas.drawRoundRect(wellRect, wellR, wellR, wellPaint)
-
-        // Clip liquid fill cleanly inside the rounded channel
-        val saveCount = canvas.save()
-        clipPath.reset()
-        clipPath.addRoundRect(wellRect, wellR, wellR, Path.Direction.CW)
-        canvas.clipPath(clipPath)
-
-        val fillH = (wellRect.height() * animatedProgress).coerceAtLeast(0f)
+        val fillH = (trackRect.height() * animatedProgress).coerceAtLeast(0f)
         if (fillH > 1f) {
-            val topY = (wellBottom - fillH).coerceAtLeast(wellTop)
-            fillRect.set(wellRect.left, topY, wellRect.right, wellBottom)
+            val topY = (trackBottom - fillH.coerceAtLeast(trackW)).coerceAtLeast(trackTop)
+            fillRect.set(trackRect.left, topY, trackRect.right, trackBottom)
 
-            val highVol = animatedProgress > 0.82f
-            val botCol = when {
-                isMuted -> GlassTheme.ACCENT_RED
-                highVol -> 0xFF0A84FF.toInt()
-                isDark -> 0xFF1D6BFF.toInt()
-                else -> 0xFF0A84FF.toInt()
-            }
-            val topCol = when {
-                isMuted -> 0xFFFF6B6B.toInt()
-                highVol -> 0xFF7BE3FF.toInt()
-                isDark -> 0xFF7AD4FF.toInt()
-                else -> 0xFF56C4FF.toInt()
-            }
+            // Soft luminous glow aura around the slim liquid line
+            val gPad = GlassTheme.dp(context, 3.5f)
+            glowRect.set(fillRect.left - gPad, fillRect.top - gPad * 0.5f, fillRect.right + gPad, fillRect.bottom + gPad * 0.5f)
+            glowPaint.color = GlassTheme.withAlpha(GlassTheme.accentPrimary(isDark), if (isDark) 0.28f else 0.18f)
+            canvas.drawRoundRect(glowRect, trackR + gPad, trackR + gPad, glowPaint)
 
             fillPaint.shader = LinearGradient(
-                fillRect.left, wellBottom, fillRect.right, wellTop,
-                botCol, topCol, Shader.TileMode.CLAMP
+                fillRect.left, trackBottom, fillRect.left, trackTop,
+                0xFF0A84FF.toInt(),
+                0xFF72D2FF.toInt(),
+                Shader.TileMode.CLAMP
             )
-            canvas.drawRect(fillRect, fillPaint)
-
-            // Subtle vertical glass gloss reflection along left edge of liquid
-            meniscusPaint.shader = LinearGradient(
-                wellRect.left, topY, wellRect.left + wellW * 0.45f, topY,
-                0x55FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(wellRect.left, topY, wellRect.left + wellW * 0.45f, wellBottom, meniscusPaint)
-
-            // Crisp glowing liquid meniscus top highlight line
-            meniscusPaint.shader = null
-            meniscusPaint.color = 0xAAFFFFFF.toInt()
-            val menH = GlassTheme.dp(context, 3f)
-            meniscusRect.set(wellRect.left + 3f, topY, wellRect.right - 3f, topY + menH)
-            canvas.drawRoundRect(meniscusRect, menH * 0.5f, menH * 0.5f, meniscusPaint)
+            canvas.drawRoundRect(fillRect, trackR, trackR, fillPaint)
         }
-        canvas.restoreToCount(saveCount)
 
-        // Delicate recessed channel border
-        wellStrokePaint.strokeWidth = GlassTheme.dp(context, 1f)
-        wellStrokePaint.color = if (isDark) 0x33FFFFFF else 0x55FFFFFF
-        canvas.drawRoundRect(wellRect, wellR, wellR, wellStrokePaint)
-
-        // 7. Bottom dynamic speaker / mute glyph
-        val iconCy = rect.bottom - GlassTheme.dp(context, 26f)
-        val iconSize = GlassTheme.dp(context, 22f)
-        drawSpeakerIcon(canvas, cx, iconCy, iconSize)
+        // 6. Bottom crisp speaker / mute glyph
+        val iconCy = rect.bottom - GlassTheme.dp(context, 22f)
+        drawSpeakerIcon(canvas, cx, iconCy, GlassTheme.dp(context, 18f))
     }
 
     private fun rebuildShaders() {
         if (isDark) {
-            // 98% opaque smoked liquid glass completely masks underlying system dialog
             bodyPaint.shader = LinearGradient(
                 rect.left, rect.top, rect.right, rect.bottom,
-                intArrayOf(0xFA1E2C46.toInt(), 0xFA111A2E.toInt(), 0xFC080E1B.toInt()),
-                floatArrayOf(0f, 0.46f, 1f),
+                intArrayOf(0xFA1B2840.toInt(), 0xFA10182B.toInt(), 0xFC080E1B.toInt()),
+                floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
             )
             sheenPaint.shader = LinearGradient(
                 rect.left, rect.top, rect.left, rect.top + rect.height() * 0.28f,
-                0x2EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+                0x2BFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
             )
             borderPaint.shader = LinearGradient(
                 rect.left, rect.top, rect.right, rect.bottom,
-                intArrayOf(0x88FFFFFF.toInt(), 0x2AFFFFFF, 0x55FFFFFF),
+                intArrayOf(0x78FFFFFF, 0x26FFFFFF, 0x4AFFFFFF),
                 floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
             )
         } else {
-            // 98% opaque frosted pearl liquid glass completely masks underlying system dialog
             bodyPaint.shader = LinearGradient(
                 rect.left, rect.top, rect.right, rect.bottom,
                 intArrayOf(0xFCFFFFFF.toInt(), 0xFAF1F6FD.toInt(), 0xF8E3ECF8.toInt()),
@@ -302,22 +268,18 @@ class VolumeHudView(context: Context) : View(context) {
         canvas.drawPath(speakerPath, iconPaint)
 
         iconPaint.style = Paint.Style.STROKE
-        iconPaint.strokeWidth = (s * 0.09f).coerceAtLeast(2f)
+        iconPaint.strokeWidth = (s * 0.10f).coerceAtLeast(1.8f)
         if (isMuted) {
             canvas.drawLine(sx + s * 0.18f, cy - s * 0.13f, sx + s * 0.38f, cy + s * 0.13f, iconPaint)
             canvas.drawLine(sx + s * 0.38f, cy - s * 0.13f, sx + s * 0.18f, cy + s * 0.13f, iconPaint)
         } else {
             if (animatedProgress > 0.02f) {
-                arcRect.set(sx + s * 0.02f, cy - s * 0.16f, sx + s * 0.23f, cy + s * 0.16f)
+                arcRect.set(sx + s * 0.02f, cy - s * 0.17f, sx + s * 0.24f, cy + s * 0.17f)
                 canvas.drawArc(arcRect, -48f, 96f, false, iconPaint)
             }
-            if (animatedProgress > 0.35f) {
-                arcRect.set(sx - s * 0.01f, cy - s * 0.26f, sx + s * 0.34f, cy + s * 0.26f)
+            if (animatedProgress > 0.45f) {
+                arcRect.set(sx - s * 0.02f, cy - s * 0.29f, sx + s * 0.36f, cy + s * 0.29f)
                 canvas.drawArc(arcRect, -46f, 92f, false, iconPaint)
-            }
-            if (animatedProgress > 0.70f) {
-                arcRect.set(sx - s * 0.04f, cy - s * 0.36f, sx + s * 0.45f, cy + s * 0.36f)
-                canvas.drawArc(arcRect, -44f, 88f, false, iconPaint)
             }
         }
     }

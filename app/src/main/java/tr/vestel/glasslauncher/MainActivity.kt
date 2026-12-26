@@ -379,11 +379,11 @@ class MainActivity : Activity() {
         rootFrame.addView(
             volumeHudView,
             FrameLayout.LayoutParams(
-                dp(92f),
-                dp(302f),
+                dp(60f),
+                dp(268f),
                 Gravity.END or Gravity.CENTER_VERTICAL
             ).apply {
-                rightMargin = dp(8f)
+                rightMargin = dp(14f)
             }
         )
 
@@ -411,10 +411,10 @@ class MainActivity : Activity() {
             background = weatherGlass
             isFocusable = true
             isClickable = true
-            setPadding(dp(15f), dp(7f), dp(16f), dp(7f))
+            setPadding(dp(20f), dp(11f), dp(22f), dp(11f))
         }
         clockText = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f)
             setTextColor(GlassTheme.inkPrimary(isDark))
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             includeFontPadding = false
@@ -424,13 +424,13 @@ class MainActivity : Activity() {
 
         leftPill.addView(View(this).apply {
             setBackgroundColor(GlassTheme.dividerColor(isDark))
-        }, LinearLayout.LayoutParams(dp(1f), dp(20f)).apply {
+        }, LinearLayout.LayoutParams(dp(1f), dp(18f)).apply {
             leftMargin = dp(11f)
             rightMargin = dp(9f)
         })
 
         weatherIconView = WeatherIconView(this)
-        leftPill.addView(weatherIconView, LinearLayout.LayoutParams(dp(22f), dp(22f)).apply {
+        leftPill.addView(weatherIconView, LinearLayout.LayoutParams(dp(21f), dp(21f)).apply {
             rightMargin = dp(6f)
         })
 
@@ -464,7 +464,7 @@ class MainActivity : Activity() {
         }
         val navGlass = LiquidGlassDrawable(
             cornerRadiusPx = dpF(26f),
-            shadowPadPx = dpF(6f),
+            shadowPadPx = dpF(5f),
             accentColor = accent,
             strongGlass = true,
             darkMode = isDark
@@ -475,7 +475,7 @@ class MainActivity : Activity() {
             background = navGlass
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(8f), dp(5f), dp(8f), dp(5f))
+            setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
         }
 
         // Active Home pill button (white/frosted highlight just like reference!)
@@ -512,7 +512,7 @@ class MainActivity : Activity() {
 
         // RIGHT: Minimal Quick Controls Capsule (Theme, Wi-Fi, Bluetooth, Settings)
         val rightGlass = LiquidGlassDrawable(
-            cornerRadiusPx = dpF(24f),
+            cornerRadiusPx = dpF(28f),
             shadowPadPx = dpF(5f),
             accentColor = accent,
             strongGlass = true,
@@ -524,7 +524,7 @@ class MainActivity : Activity() {
             background = rightGlass
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(7f), dp(5f), dp(7f), dp(5f))
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
         }
 
         val (modeBtn, _) = makeControlButton(
@@ -596,7 +596,8 @@ class MainActivity : Activity() {
 
         btn.setOnFocusChangeListener { v, hasFocus ->
             if (hasFocus) {
-                pillBg.setColor(if (isDark) 0xF5FFFFFF.toInt() else 0xFFFFFFFF.toInt())
+                pillBg.setColor(0xFFFFFFFF.toInt())
+                pillBg.setStroke(dp(2.5f), GlassTheme.ACCENT_AZURE)
                 icon.setIconColor(GlassTheme.ACCENT_AZURE)
                 navTabCaption.text = caption
             } else {
@@ -605,10 +606,11 @@ class MainActivity : Activity() {
                         if (isDark) 0xEEFFFFFF.toInt() else 0xFFFFFFFF.toInt()
                     } else Color.TRANSPARENT
                 )
+                pillBg.setStroke(0, Color.TRANSPARENT)
                 icon.setIconColor(if (active) GlassTheme.ACCENT_AZURE else GlassTheme.inkPrimary(isDark))
                 if (navTabCaption.text == caption) navTabCaption.text = "Senin İçin"
             }
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.10f, liftDp = 1.5f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.12f, liftDp = 2f)
         }
         btn.setOnClickListener { onClick() }
         return btn
@@ -647,7 +649,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         heroLogoImage = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            outlineProvider = roundedOutline(dpF(11f))
+            clipToOutline = true
         }
         titleRow.addView(heroLogoImage, LinearLayout.LayoutParams(dp(42f), dp(42f)).apply {
             rightMargin = dp(12f)
@@ -1084,9 +1088,11 @@ class MainActivity : Activity() {
         val iconImg = ImageView(this).apply {
             if (app.icon != null) setImageDrawable(app.icon)
             else if (app.banner != null) setImageDrawable(app.banner)
-            scaleType = ImageView.ScaleType.FIT_CENTER
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            outlineProvider = roundedOutline(dpF(15f))
+            clipToOutline = true
         }
-        squircle.addView(iconImg, FrameLayout.LayoutParams(dp(38f), dp(38f), Gravity.CENTER))
+        squircle.addView(iconImg, FrameLayout.LayoutParams(dp(42f), dp(42f), Gravity.CENTER))
         wrapper.addView(squircle, LinearLayout.LayoutParams(dp(68f), dp(68f)))
 
         // Focus-only floating label underneath (invisible until focused!)
@@ -1217,8 +1223,8 @@ class MainActivity : Activity() {
     ): Pair<FrameLayout, View?> {
         val accent = GlassTheme.accentPrimary(isDark)
         val btnBg = LiquidGlassDrawable(
-            cornerRadiusPx = dpF(15f),
-            shadowPadPx = dpF(2f),
+            cornerRadiusPx = dpF(18f),
+            shadowPadPx = 0f,
             accentColor = accent,
             darkMode = isDark
         )
@@ -1227,8 +1233,8 @@ class MainActivity : Activity() {
             isFocusable = true
             isClickable = true
             layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f)).apply {
-                leftMargin = dp(2f)
-                rightMargin = dp(2f)
+                leftMargin = dp(3f)
+                rightMargin = dp(3f)
             }
         }
         val icon = QuickIconView(this, iconType).apply {
@@ -1622,18 +1628,29 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(12f) })
 
-        val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipChildren = false
+            clipToPadding = false
+        }
+        val grid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(6f), dp(8f), dp(6f), dp(8f))
+        }
 
         val cols = 4
         var firstFocus: View? = null
         all.chunked(cols).forEach { chunk ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
+                clipChildren = false
+                clipToPadding = false
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(9f) }
+                ).apply { bottomMargin = dp(10f) }
             }
             chunk.forEach { app ->
                 val card = buildDrawerAppCard(app)
@@ -1651,7 +1668,7 @@ class MainActivity : Activity() {
         scroll.addView(grid)
         panel.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(330f)
+            dp(336f)
         ))
 
         openModal(panel, firstFocus)
@@ -1680,8 +1697,10 @@ class MainActivity : Activity() {
         }
         col.addView(ImageView(this).apply {
             if (app.icon != null) setImageDrawable(app.icon)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(dp(30f), dp(30f)).apply { bottomMargin = dp(5f) })
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            outlineProvider = roundedOutline(dpF(9f))
+            clipToOutline = true
+        }, LinearLayout.LayoutParams(dp(32f), dp(32f)).apply { bottomMargin = dp(5f) })
         col.addView(TextView(this).apply {
             text = app.label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -1819,7 +1838,7 @@ class MainActivity : Activity() {
         })
 
         list.addView(TextView(this).apply {
-            text = "CamTV v2.0.1 · Vestel Google TV (Android 11) · Samsun, Atakum"
+            text = "CamTV v2.1.0 · Vestel Google TV (Android 11) · Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             gravity = Gravity.CENTER
