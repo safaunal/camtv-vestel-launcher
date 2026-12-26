@@ -379,11 +379,11 @@ class MainActivity : Activity() {
         rootFrame.addView(
             volumeHudView,
             FrameLayout.LayoutParams(
-                dp(86f),
-                dp(290f),
+                dp(92f),
+                dp(302f),
                 Gravity.END or Gravity.CENTER_VERTICAL
             ).apply {
-                rightMargin = dp(10f)
+                rightMargin = dp(8f)
             }
         )
 
@@ -1819,7 +1819,7 @@ class MainActivity : Activity() {
         })
 
         list.addView(TextView(this).apply {
-            text = "CamTV v2.0 · Vestel Google TV (Android 11) · Samsun, Atakum"
+            text = "CamTV v2.0.1 · Vestel Google TV (Android 11) · Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             gravity = Gravity.CENTER

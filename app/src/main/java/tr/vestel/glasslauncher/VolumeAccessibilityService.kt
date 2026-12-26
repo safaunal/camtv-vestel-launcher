@@ -145,8 +145,8 @@ class VolumeAccessibilityService : AccessibilityService() {
                 applyTheme(resolved.isDark)
             }
             val lp = WindowManager.LayoutParams(
-                GlassTheme.dpInt(this, 86f),
-                GlassTheme.dpInt(this, 290f),
+                GlassTheme.dpInt(this, 92f),
+                GlassTheme.dpInt(this, 302f),
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -154,7 +154,7 @@ class VolumeAccessibilityService : AccessibilityService() {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                x = GlassTheme.dpInt(this@VolumeAccessibilityService, 10f)
+                x = GlassTheme.dpInt(this@VolumeAccessibilityService, 8f)
                 y = 0
             }
             windowManager.addView(hud, lp)
