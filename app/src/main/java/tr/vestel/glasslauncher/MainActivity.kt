@@ -215,24 +215,26 @@ class MainActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val recentlyIntercepted =
+            android.os.SystemClock.uptimeMillis() - VolumeAccessibilityService.lastKeyInterceptMs < 120L
         when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> {
-                if (!VolumeAccessibilityService.isRunning) {
+                if (!recentlyIntercepted) {
                     adjustTvVolume(AudioManager.ADJUST_RAISE)
-                    return true
                 }
+                return true
             }
             KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                if (!VolumeAccessibilityService.isRunning) {
+                if (!recentlyIntercepted) {
                     adjustTvVolume(AudioManager.ADJUST_LOWER)
-                    return true
                 }
+                return true
             }
             KeyEvent.KEYCODE_VOLUME_MUTE -> {
-                if (!VolumeAccessibilityService.isRunning) {
+                if (!recentlyIntercepted) {
                     adjustTvVolume(AudioManager.ADJUST_TOGGLE_MUTE)
-                    return true
                 }
+                return true
             }
             KeyEvent.KEYCODE_MENU -> {
                 if (overlayHost.childCount == 0) {
@@ -1643,7 +1645,7 @@ class MainActivity : Activity() {
         })
 
         list.addView(TextView(this).apply {
-            text = "CamTV v1.5 · Vestel Google TV (Android 11) · Samsun, Atakum"
+            text = "CamTV v1.5.1 · Vestel Google TV (Android 11) · Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             gravity = Gravity.CENTER

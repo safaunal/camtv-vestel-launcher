@@ -1,9 +1,14 @@
 package tr.vestel.glasslauncher
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.media.AudioManager
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -11,15 +16,22 @@ import android.view.accessibility.AccessibilityEvent
 
 /**
  * Global 60fps Liquid Glass Volume HUD service for Android 11 Google TV.
- * Intercepts hardware Volume Up / Down / Mute keys across ALL apps (YouTube, Nuvio,
- * beIN Connect, Live TV, etc.) and renders a zero-lag TYPE_ACCESSIBILITY_OVERLAY pill
- * without stealing D-Pad focus or requiring SYSTEM_ALERT_WINDOW permission.
+ * 1) Programmatically enforces FLAG_REQUEST_FILTER_KEY_EVENTS via setServiceInfo() so
+ *    Android TV 11 intercepts hardware Volume Up/Down/Mute BEFORE VolumeDialogImpl appears.
+ * 2) Also listens to android.media.VOLUME_CHANGED_ACTION as a guaranteed fallback if the
+ *    OEM remote/CEC routes volume directly to AudioService.
  */
 class VolumeAccessibilityService : AccessibilityService() {
 
     companion object {
         @Volatile
         var isRunning: Boolean = false
+
+        @Volatile
+        var lastKeyInterceptMs: Long = 0L
+
+        private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private const val ACTION_STREAM_MUTE_CHANGED = "android.media.STREAM_MUTE_CHANGED_ACTION"
     }
 
     private lateinit var audioManager: AudioManager
@@ -27,18 +39,51 @@ class VolumeAccessibilityService : AccessibilityService() {
     private lateinit var windowManager: WindowManager
     private var hudView: VolumeHudView? = null
     private var isOverlayAttached: Boolean = false
+    private var receiverRegistered: Boolean = false
+
+    private val volumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            // Skip if onKeyEvent already updated the HUD within the last 180ms
+            if (SystemClock.uptimeMillis() - lastKeyInterceptMs < 180L) return
+            showCurrentVolumeHud()
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         prefs = PrefsStore(this)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+        // Explicitly re-apply FLAG_REQUEST_FILTER_KEY_EVENTS for Android 11 TV ROMs
+        try {
+            val info = serviceInfo ?: AccessibilityServiceInfo()
+            info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
+            info.flags = info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+            info.notificationTimeout = 100
+            serviceInfo = info
+        } catch (_: Throwable) {
+        }
+
+        if (!receiverRegistered) {
+            try {
+                val filter = IntentFilter().apply {
+                    addAction(ACTION_VOLUME_CHANGED)
+                    addAction(ACTION_STREAM_MUTE_CHANGED)
+                }
+                registerReceiver(volumeReceiver, filter)
+                receiverRegistered = true
+            } catch (_: Throwable) {
+            }
+        }
+
         isRunning = true
         ensureOverlayAttached()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Not needed; this service only filters hardware volume key events.
+        // No-op
     }
 
     override fun onInterrupt() {
@@ -55,7 +100,7 @@ class VolumeAccessibilityService : AccessibilityService() {
             return false
         }
 
-        // Consume both ACTION_DOWN and ACTION_UP so Vestel's laggy stock volume UI never triggers
+        lastKeyInterceptMs = SystemClock.uptimeMillis()
         if (event.action == KeyEvent.ACTION_DOWN) {
             val direction = when (code) {
                 KeyEvent.KEYCODE_VOLUME_UP -> AudioManager.ADJUST_RAISE
@@ -64,13 +109,20 @@ class VolumeAccessibilityService : AccessibilityService() {
             }
             handleGlobalVolume(direction)
         }
+        // Consume both ACTION_DOWN and ACTION_UP to suppress stock VolumeDialogImpl
         return true
     }
 
     private fun handleGlobalVolume(direction: Int) {
         try {
-            // flags = 0 suppresses stock Android / Vestel volume overlay everywhere
             audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
+            showCurrentVolumeHud()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun showCurrentVolumeHud() {
+        try {
             val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
             val cur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
             val muted = cur == 0 || audioManager.isStreamMute(AudioManager.STREAM_MUSIC)
@@ -113,6 +165,13 @@ class VolumeAccessibilityService : AccessibilityService() {
     }
 
     private fun detachOverlay() {
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(volumeReceiver)
+            } catch (_: Throwable) {
+            }
+            receiverRegistered = false
+        }
         val hud = hudView
         if (isOverlayAttached && hud != null) {
             try {
@@ -124,7 +183,7 @@ class VolumeAccessibilityService : AccessibilityService() {
         isOverlayAttached = false
     }
 
-    override fun onUnbind(intent: android.content.Intent?): Boolean {
+    override fun onUnbind(intent: Intent?): Boolean {
         isRunning = false
         detachOverlay()
         return super.onUnbind(intent)
