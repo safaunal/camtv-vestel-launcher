@@ -153,6 +153,20 @@ enum class BackdropMode(
     }
 }
 
+enum class CardStyleMode(
+    val id: String,
+    val title: String
+) {
+    MINIMAL_ANTHRACITE("minimal", "Antrasit Grenli Minimalist (Önerilen)"),
+    CLASSIC_GLASS("classic", "Klasik Cam Kart");
+
+    companion object {
+        fun fromId(id: String?): CardStyleMode {
+            return values().firstOrNull { it.id == id } ?: MINIMAL_ANTHRACITE
+        }
+    }
+}
+
 enum class BackdropInterval(
     val id: String,
     val title: String,

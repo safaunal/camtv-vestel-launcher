@@ -47,6 +47,14 @@ class LiquidBackdropView(context: Context) : View(context) {
     private var cinemaFadeStartMs: Long = 0L
     private val cinemaFadeDurationMs: Long = 850L
 
+    // Upgrade #6: Atakum Weather-Responsive subtle atmosphere
+    private var weatherCode: Int = 2
+    private var weatherIsDay: Boolean = true
+    private val rainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 1.6f
+    }
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -82,6 +90,15 @@ class LiquidBackdropView(context: Context) : View(context) {
         buffer = Bitmap.createBitmap(bufW, bufH, Bitmap.Config.ARGB_8888)
         bufferCanvas = Canvas(buffer!!)
         setLayerType(LAYER_TYPE_NONE, null)
+    }
+
+    fun getCurrentCinemaBitmap(): Bitmap? = curCinemaBmp
+
+    fun setWeatherAtmosphere(code: Int, isDay: Boolean) {
+        if (weatherCode == code && weatherIsDay == isDay) return
+        weatherCode = code
+        weatherIsDay = isDay
+        wakeAnimation(900L)
     }
 
     fun setCinemaBitmap(bmp: Bitmap?) {
@@ -234,6 +251,7 @@ class LiquidBackdropView(context: Context) : View(context) {
                     alpha = if (palette.isDark) 0.22f else 0.16f
                 )
             }
+            drawWeatherAtmosphere(canvas, w, h)
             return
         }
 
@@ -280,6 +298,34 @@ class LiquidBackdropView(context: Context) : View(context) {
 
         destRect.set(0, 0, w, h)
         canvas.drawBitmap(buffer!!, null, destRect, paint)
+        drawWeatherAtmosphere(canvas, w, h)
+    }
+
+    /** Upgrade #6: Ultra-subtle Atakum weather atmosphere (cool rain shimmer, golden clear day, or indigo night). */
+    private fun drawWeatherAtmosphere(canvas: Canvas, w: Int, h: Int) {
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        when {
+            weatherCode >= 51 -> {
+                // Cool slate-teal mist + delicate diagonal raindrop light streaks in top glass zone
+                drawOrb(canvas, wf * 0.16f, hf * 0.10f, wf * 0.36f, 0xFF3A7CA5.toInt(), if (palette.isDark) 0.14f else 0.10f)
+                rainPaint.color = if (palette.isDark) 0x1A9FD5FF else 0x1E2A6496
+                val phase = ((SystemClock.uptimeMillis() - startTime) % 2400L) / 2400f
+                for (i in 0 until 14) {
+                    val rx = ((i * 0.073f + 0.04f) % 1f) * wf
+                    val ry = (((i * 0.19f + phase) % 1f) * hf * 0.55f)
+                    canvas.drawLine(rx, ry, rx - 8f, ry + 26f, rainPaint)
+                }
+            }
+            weatherIsDay && weatherCode <= 1 -> {
+                // Crisp warm crystal sunlit shimmer at top-left
+                drawOrb(canvas, wf * 0.18f, hf * 0.08f, wf * 0.34f, 0xFFFFD580.toInt(), if (palette.isDark) 0.10f else 0.14f)
+            }
+            !weatherIsDay -> {
+                // Deep obsidian-indigo night velvet at top-left
+                drawOrb(canvas, wf * 0.20f, hf * 0.10f, wf * 0.36f, 0xFF283A6B.toInt(), if (palette.isDark) 0.12f else 0.06f)
+            }
+        }
     }
 
     private fun drawCenterCrop(canvas: Canvas, bmp: Bitmap, dstW: Int, dstH: Int) {

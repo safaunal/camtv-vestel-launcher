@@ -122,11 +122,22 @@ class MainActivity : Activity() {
         }
     }
 
-    // Ambient overlay views
+    // Ambient overlay views (v2.6.0 Living-Room Cinema Frame)
+    private lateinit var ambientPhotoView: ImageView
     private lateinit var ambientClockText: TextView
     private lateinit var ambientDateText: TextView
     private lateinit var ambientWeatherIcon: WeatherIconView
     private lateinit var ambientWeatherText: TextView
+    private lateinit var ambientCaptionText: TextView
+    private var ambientKenBurnsAnim: android.animation.ValueAnimator? = null
+
+    // Top-bar Dynamic Island Now Playing capsule (v2.6.0)
+    private var nowPlayingPill: LinearLayout? = null
+    private var nowPlayingEq: MiniEqBarsView? = null
+    private var nowPlayingTitle: TextView? = null
+    private var nowPlayingPkg: String? = null
+    private var savedCinemaBmpBeforeSpotlight: android.graphics.Bitmap? = null
+    private var savedCinemaCaptionBeforeSpotlight: String? = null
 
     private var activePalette: GlassPalette = GlassPalette.MIDNIGHT_GLASS
     private var glassOpacity: GlassOpacityMode = GlassOpacityMode.BALANCED
@@ -263,6 +274,10 @@ class MainActivity : Activity() {
             refreshWatchNextAsync()
         }
         updateClockAndStatus()
+        updateNowPlayingPill()
+        MediaSessionTrackerService.onActivePlaybackChanged = {
+            mainHandler.post { updateNowPlayingPill() }
+        }
         mainHandler.removeCallbacks(clockTick)
         mainHandler.post(clockTick)
         mainHandler.removeCallbacks(weatherRefreshTick)
@@ -272,6 +287,9 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        MediaSessionTrackerService.onActivePlaybackChanged = null
+        nowPlayingEq?.setState(false, GlassTheme.ACCENT_GREEN)
+        ambientKenBurnsAnim?.cancel()
         backdropView.stopAmbientAnimation()
         mainHandler.removeCallbacks(clockTick)
         mainHandler.removeCallbacks(weatherRefreshTick)
@@ -681,6 +699,59 @@ class MainActivity : Activity() {
             clipToPadding = false
             minimumHeight = dp(44f)
         }
+
+        // LEFT: Dynamic Island style "Now Playing" Obsidian Capsule (v2.6.0)
+        val npBg = makeHairlineCapsule(20f)
+        val npPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = npBg
+            isFocusable = true
+            isClickable = true
+            visibility = View.GONE
+            setPadding(dp(12f), dp(7f), dp(14f), dp(7f))
+        }
+        val eq = MiniEqBarsView(this)
+        nowPlayingEq = eq
+        npPill.addView(eq, LinearLayout.LayoutParams(dp(13f), dp(12f)).apply { rightMargin = dp(8f) })
+        val npTxt = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(GlassTheme.inkPrimary(isDark))
+            typeface = fontMedium
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(156f)
+        }
+        nowPlayingTitle = npTxt
+        npPill.addView(npTxt)
+        npPill.setOnFocusChangeListener { v, hasFocus ->
+            if (hasFocus) {
+                npBg.setColor(if (isDark) 0x30FFFFFF else 0xE6FFFFFF.toInt())
+                npBg.setStroke(dp(1.8f), if (isDark) 0xF0FFFFFF.toInt() else GlassTheme.ACCENT_AZURE)
+                elasticFocusOverlay.hide()
+            } else {
+                npBg.setColor(if (isDark) 0x1A0C1018 else 0x85FFFFFF.toInt())
+                npBg.setStroke(dp(1f), if (isDark) 0x24FFFFFF else 0x33101D2E)
+            }
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.05f, liftDp = 1.5f)
+        }
+        npPill.setOnClickListener {
+            val pkg = nowPlayingPkg ?: return@setOnClickListener
+            val targetApp = (pinnedApps + otherApps).firstOrNull { it.packageName == pkg }
+            if (targetApp != null) {
+                launchAndRecordApp(targetApp)
+            }
+        }
+        nowPlayingPill = npPill
+        bar.addView(
+            npPill,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START or Gravity.CENTER_VERTICAL
+            )
+        )
 
         // CENTER: Single Hairline Capsule with Clean Text Tabs
         val navPill = LinearLayout(this).apply {
@@ -1399,78 +1470,258 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun updateNowPlayingPill() {
+        val pill = nowPlayingPill ?: return
+        val eq = nowPlayingEq ?: return
+        val titleTv = nowPlayingTitle ?: return
+
+        val live = MediaSessionTrackerService.activePlayback
+        val fallback = if (live == null) prefs.getMediaHistory().firstOrNull() else null
+
+        val pkg = live?.packageName ?: fallback?.packageName
+        val title = live?.title ?: fallback?.title
+        val isPlaying = live?.isPlaying == true
+
+        if (pkg.isNullOrBlank() || title.isNullOrBlank()) {
+            pill.visibility = View.GONE
+            eq.setState(false, GlassTheme.ACCENT_GREEN)
+            nowPlayingPkg = null
+            return
+        }
+
+        nowPlayingPkg = pkg
+        titleTv.text = title
+        pill.visibility = View.VISIBLE
+        eq.setState(
+            isPlaying = isPlaying,
+            color = if (isPlaying) GlassTheme.ACCENT_GREEN else GlassTheme.inkSecondary(isDark)
+        )
+    }
+
+    /** Upgrade #1: Apple tvOS Depth-of-Field — gently dims unfocused sibling cards so the focused card pops. */
+    private fun applyRowDepthDimming(row: LinearLayout?, focusedChild: View?) {
+        if (row == null) return
+        for (i in 0 until row.childCount) {
+            val child = row.getChildAt(i)
+            val targetAlpha = when {
+                focusedChild == null -> 1f
+                child === focusedChild -> 1f
+                else -> 0.72f
+            }
+            if (child.alpha != targetAlpha) {
+                child.animate().alpha(targetAlpha).setDuration(150L).start()
+            }
+        }
+    }
+
+    /** Upgrade #4: Dynamic Spotlight — focusing an app shows its last watched item & banner if captured. */
+    private fun applyAppSpotlight(app: AppItem?) {
+        val cap = cinemaCaptionText
+        if (app == null) {
+            savedCinemaBmpBeforeSpotlight?.let { backdropView.setCinemaBitmap(it) }
+            savedCinemaBmpBeforeSpotlight = null
+            if (savedCinemaCaptionBeforeSpotlight != null && cap != null) {
+                cap.text = savedCinemaCaptionBeforeSpotlight
+                cap.visibility = if (savedCinemaCaptionBeforeSpotlight!!.isNotBlank()) View.VISIBLE else View.GONE
+            }
+            savedCinemaCaptionBeforeSpotlight = null
+            return
+        }
+
+        val entry = prefs.getMediaHistory().firstOrNull { it.packageName == app.packageName }
+        if (entry == null) {
+            if (savedCinemaBmpBeforeSpotlight != null) {
+                backdropView.setCinemaBitmap(savedCinemaBmpBeforeSpotlight)
+                savedCinemaBmpBeforeSpotlight = null
+            }
+            if (savedCinemaCaptionBeforeSpotlight != null && cap != null) {
+                cap.text = savedCinemaCaptionBeforeSpotlight
+                cap.visibility = if (savedCinemaCaptionBeforeSpotlight!!.isNotBlank()) View.VISIBLE else View.GONE
+                savedCinemaCaptionBeforeSpotlight = null
+            }
+            return
+        }
+
+        if (savedCinemaCaptionBeforeSpotlight == null && cap != null) {
+            savedCinemaCaptionBeforeSpotlight = cap.text?.toString() ?: ""
+        }
+        val tb = WatchNextRepository.formatTimeBadge(entry.positionMs, entry.durationMs)
+        val spotLabel = if (tb != null) "▶ ${entry.title}  ·  $tb" else "▶ ${entry.title}"
+        cap?.text = spotLabel
+        cap?.visibility = View.VISIBLE
+
+        if (!entry.artUri.isNullOrBlank()) {
+            if (savedCinemaBmpBeforeSpotlight == null) {
+                savedCinemaBmpBeforeSpotlight = backdropView.getCurrentCinemaBitmap()
+            }
+            ioExecutor.execute {
+                val bmp = watchNextRepo.loadPosterBlocking(entry.artUri)
+                if (bmp != null) {
+                    mainHandler.post { backdropView.setCinemaBitmap(bmp) }
+                }
+            }
+        }
+    }
+
     private fun buildObsidianAppTile(app: AppItem, index: Int): View {
+        val minimalMode = prefs.getCardStyleMode() == CardStyleMode.MINIMAL_ANTHRACITE
+        val radius = dpF(19f)
+
         val glass = makeGlass(
-            cornerRadiusPx = dpF(19f),
+            cornerRadiusPx = radius,
             shadowPadPx = dpF(4f),
             accentColor = app.accentColor,
             strongGlass = true,
-            cornerWash = true,
+            cornerWash = !minimalMode,
             drawFocusRing = false // Delegated to 60fps Bold Liquid-Mercury ElasticFocusOverlay!
         )
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.TOP
-            background = glass
+
+        val card = FrameLayout(this).apply {
+            background = if (minimalMode) {
+                GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    if (isDark) {
+                        intArrayOf(0xEB222630.toInt(), 0xEE161922.toInt(), 0xF2101218.toInt())
+                    } else {
+                        intArrayOf(0xEBFFFFFF.toInt(), 0xE6EFF3FA.toInt(), 0xE2E5ECF6.toInt())
+                    }
+                ).apply {
+                    cornerRadius = radius
+                    setStroke(dp(1.1f), if (isDark) 0x26FFFFFF else 0x2E101D2E)
+                }
+            } else {
+                glass
+            }
             isFocusable = true
             isClickable = true
             isLongClickable = true
-            setPadding(dp(18f), dp(16f), dp(18f), dp(15f))
+            clipChildren = true
             layoutParams = LinearLayout.LayoutParams(dp(170f), dp(124f)).apply {
                 rightMargin = dp(14f)
             }
         }
 
-        // Top-left crisp rounded app icon (no harsh white full banner!)
+        if (minimalMode) {
+            // Subtle monochromatic film grain + bottom accent color glow wash (Upgrade #2)
+            card.addView(object : View(this@MainActivity) {
+                private val gPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = GrainTexturePool.getShader()
+                    alpha = if (isDark) 24 else 14
+                }
+                private val washPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                private val cPath = android.graphics.Path()
+                private val rF = android.graphics.RectF()
+                override fun onDraw(canvas: android.graphics.Canvas) {
+                    val w = width.toFloat()
+                    val h = height.toFloat()
+                    if (w <= 0f || h <= 0f) return
+                    rF.set(0f, 0f, w, h)
+                    val s = canvas.save()
+                    cPath.reset()
+                    cPath.addRoundRect(rF, radius, radius, android.graphics.Path.Direction.CW)
+                    canvas.clipPath(cPath)
+                    canvas.drawRect(rF, gPaint)
+                    washPaint.shader = android.graphics.RadialGradient(
+                        w * 0.5f, h * 1.05f, w * 0.72f,
+                        GlassTheme.withAlpha(app.accentColor, if (isDark) 0.34f else 0.18f),
+                        0x00000000,
+                        android.graphics.Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRect(rF, washPaint)
+                    canvas.restoreToCount(s)
+                }
+            }, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+        }
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = if (minimalMode) Gravity.CENTER else Gravity.TOP
+            setPadding(dp(16f), dp(15f), dp(16f), dp(14f))
+        }
+
         val iconImg = ImageView(this).apply {
             if (app.icon != null) setImageDrawable(app.icon)
             else if (app.banner != null) setImageDrawable(app.banner)
             scaleType = ImageView.ScaleType.CENTER_CROP
-            outlineProvider = roundedOutline(dpF(11f))
+            outlineProvider = roundedOutline(dpF(if (minimalMode) 13f else 11f))
             clipToOutline = true
         }
-        card.addView(iconImg, LinearLayout.LayoutParams(dp(38f), dp(38f)))
+        val iconSize = if (minimalMode) dp(46f) else dp(38f)
+        content.addView(iconImg, LinearLayout.LayoutParams(iconSize, iconSize).apply {
+            if (minimalMode) bottomMargin = dp(10f)
+        })
 
-        card.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        if (!minimalMode) {
+            content.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        }
 
-        card.addView(TextView(this).apply {
+        content.addView(TextView(this).apply {
             text = app.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (minimalMode) 13.5f else 14.5f)
             setTextColor(GlassTheme.inkPrimary(isDark))
             typeface = fontSemiBold
             includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            if (minimalMode) gravity = Gravity.CENTER_HORIZONTAL
         })
 
-        card.addView(TextView(this).apply {
-            text = shortTagForApp(app)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(GlassTheme.inkTertiary(isDark))
-            typeface = fontRegular
-            includeFontPadding = false
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(3f), 0, 0)
-        })
+        if (!minimalMode) {
+            content.addView(TextView(this).apply {
+                text = shortTagForApp(app)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTextColor(GlassTheme.inkTertiary(isDark))
+                typeface = fontRegular
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, dp(3f), 0, 0)
+            })
+        }
+
+        card.addView(content, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        // Upgrade #1: One-shot Apple tvOS diagonal specular glass glint overlay
+        val glintView = SpecularGlintView(this, radius)
+        card.addView(glintView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
 
         card.setOnFocusChangeListener { v, hasFocus ->
-            glass.setFocusedState(hasFocus)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.035f, liftDp = 2f)
+            if (!minimalMode) glass.setFocusedState(hasFocus)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.04f, liftDp = 2.5f)
             if (hasFocus) {
                 if (index == 0) {
                     tilesScrollView?.smoothScrollTo(0, 0)
                 }
+                applyRowDepthDimming(tilesRow, v)
+                glintView.triggerGlint()
                 backdropView.setFocusAmbientColor(app.accentColor, 0.75f)
+                applyAppSpotlight(app)
                 elasticFocusOverlay.glideTo(
                     target = v,
                     rootContainer = rootFrame,
-                    cornerRadiusPx = dpF(19f),
+                    cornerRadiusPx = radius,
                     accent = app.accentColor,
                     isDark = isDark,
-                    insetPx = dpF(4f),
+                    insetPx = dpF(if (minimalMode) 0f else 4f),
                     scrollHost = tilesScrollView
                 )
+            } else {
+                mainHandler.post {
+                    val cur = currentFocus
+                    if (cur == null || cur.parent !== tilesRow) {
+                        applyRowDepthDimming(tilesRow, null)
+                        applyAppSpotlight(null)
+                    }
+                }
             }
         }
         card.setOnClickListener { launchAndRecordApp(app) }
@@ -1974,67 +2225,100 @@ class MainActivity : Activity() {
             alpha = 0f
             isClickable = true
             isFocusable = true
-            setBackgroundColor(if (isDark) 0x8804060C.toInt() else 0x44EDF4FC)
+            setBackgroundColor(0xFF06080D.toInt())
             setOnClickListener { exitAmbientMode() }
         }
 
-        val centerCol = LinearLayout(this).apply {
+        // Layer 1: Fullscreen Ken Burns Cinema Frame
+        ambientPhotoView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            alpha = 0.88f
+        }
+        overlay.addView(ambientPhotoView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        // Layer 2: Monochromatic film grain + editorial bottom vignette
+        overlay.addView(AmbientGrainOverlayView(this), FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        // Layer 3: Bottom-left Living-Room Urbanist Light Clock + Date + Atakum Weather
+        val bottomLeft = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            background = makeGlass(dpF(32f), dpF(10f), strongGlass = true, cornerWash = true)
-            setPadding(dp(56f), dp(36f), dp(56f), dp(34f))
+            gravity = Gravity.START
+            setPadding(dp(44f), 0, 0, dp(36f))
         }
 
         ambientClockText = TextView(this).apply {
             text = clockFormat.format(Date())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 86f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 74f)
+            setTextColor(0xF5FFFFFF.toInt())
             typeface = fontLight
             includeFontPadding = false
-            letterSpacing = 0.02f
+            letterSpacing = -0.03f
         }
-        centerCol.addView(ambientClockText)
+        bottomLeft.addView(ambientClockText)
 
         ambientDateText = TextView(this).apply {
             text = fullDateYearFormat.format(Date()).replaceFirstChar { it.uppercase(Locale("tr", "TR")) }
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setTextColor(GlassTheme.inkSecondary(isDark))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            setTextColor(0xB8FFFFFF.toInt())
             typeface = fontMedium
-            setPadding(0, dp(4f), 0, dp(22f))
+            setPadding(dp(3f), dp(2f), 0, dp(10f))
         }
-        centerCol.addView(ambientDateText)
+        bottomLeft.addView(ambientDateText)
 
         val weatherRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2f), 0, 0, 0)
         }
         ambientWeatherIcon = WeatherIconView(this)
-        weatherRow.addView(ambientWeatherIcon, LinearLayout.LayoutParams(dp(40f), dp(40f)).apply { rightMargin = dp(12f) })
+        weatherRow.addView(ambientWeatherIcon, LinearLayout.LayoutParams(dp(26f), dp(26f)).apply { rightMargin = dp(8f) })
         ambientWeatherText = TextView(this).apply {
             text = "Samsun, Atakum"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(0xD6FFFFFF.toInt())
             typeface = fontMedium
         }
         weatherRow.addView(ambientWeatherText)
-        centerCol.addView(weatherRow)
+        bottomLeft.addView(weatherRow)
 
-        overlay.addView(centerCol, FrameLayout.LayoutParams(
+        overlay.addView(bottomLeft, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.CENTER
+            Gravity.BOTTOM or Gravity.START
         ))
 
-        overlay.addView(TextView(this).apply {
-            text = "Devam etmek için kumandadan herhangi bir tuşa bas"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(GlassTheme.inkTertiary(isDark))
-            setPadding(0, 0, 0, dp(26f))
-        }, FrameLayout.LayoutParams(
+        // Layer 4: Bottom-right subtle artwork title + wake hint
+        val bottomRight = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            setPadding(0, 0, dp(42f), dp(38f))
+        }
+        ambientCaptionText = TextView(this).apply {
+            text = ""
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(0xB3FFFFFF.toInt())
+            typeface = fontMedium
+        }
+        bottomRight.addView(ambientCaptionText)
+        bottomRight.addView(TextView(this).apply {
+            text = "Devam etmek için herhangi bir tuşa bas"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(0x66FFFFFF)
+            typeface = fontRegular
+            setPadding(0, dp(3f), 0, 0)
+        })
+        overlay.addView(bottomRight, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            Gravity.BOTTOM or Gravity.END
         ))
+
         return overlay
     }
 
@@ -2050,15 +2334,45 @@ class MainActivity : Activity() {
         elasticFocusOverlay.hide()
         updateClockAndStatus()
         applyWeatherToUi(currentWeather)
+
+        val bmp = backdropView.getCurrentCinemaBitmap()
+        if (bmp != null) {
+            ambientPhotoView.setImageBitmap(bmp)
+            ambientPhotoView.visibility = View.VISIBLE
+        } else {
+            ambientPhotoView.visibility = View.GONE
+        }
+        ambientCaptionText.text = cinemaCaptionText?.text?.toString()?.takeIf { it.isNotBlank() } ?: "CamTV · Obsidian Galeri"
+
         ambientOverlay.visibility = View.VISIBLE
         ambientOverlay.alpha = 0f
-        ambientOverlay.animate().alpha(1f).setDuration(380L).start()
+        ambientOverlay.animate().alpha(1f).setDuration(420L).start()
         backdropView.setAmbientMode(true)
         ambientOverlay.requestFocus()
+
+        // Gentle 24s Ken Burns slow zoom & pan animation
+        ambientKenBurnsAnim?.cancel()
+        val panPx = dpF(16f)
+        ambientKenBurnsAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 24_000L
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            repeatMode = android.animation.ValueAnimator.REVERSE
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                val p = it.animatedValue as Float
+                val s = 1.0f + 0.085f * p
+                ambientPhotoView.scaleX = s
+                ambientPhotoView.scaleY = s
+                ambientPhotoView.translationX = (p - 0.5f) * panPx
+            }
+            start()
+        }
     }
 
     private fun exitAmbientMode() {
         if (ambientOverlay.visibility != View.VISIBLE) return
+        ambientKenBurnsAnim?.cancel()
+        ambientKenBurnsAnim = null
         backdropView.setAmbientMode(false)
         ambientOverlay.animate().alpha(0f).setDuration(200L).withEndAction {
             ambientOverlay.visibility = View.GONE
@@ -2149,6 +2463,7 @@ class MainActivity : Activity() {
             }
             return
         }
+        backdropView.setWeatherAtmosphere(data.weatherCode, data.isDay)
         val desc = WeatherRepository.describeCode(data.weatherCode)
         val rainAlert = data.upcomingRainAlert()
 
@@ -2757,7 +3072,7 @@ class MainActivity : Activity() {
             letterSpacing = -0.01f
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         headerRow.addView(TextView(this).apply {
-            text = "v2.5.1 · Obsidian"
+            text = "v2.6.0 · Obsidian"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             typeface = fontMedium
@@ -2786,6 +3101,23 @@ class MainActivity : Activity() {
             list.addView(makeModalButton("Şimdi Yeni Film/Dizi Afişi Getir", QuickIconView.IconType.REFRESH) {
                 closeModal()
                 fetchNextCinemaBackdropAsync(silent = false)
+            })
+        }
+
+        list.addView(makeSettingsDivider())
+        list.addView(makeSettingsSubheader("Kart Tasarımı"))
+        val curCardStyle = prefs.getCardStyleMode()
+        CardStyleMode.values().forEach { style ->
+            val sel = style == curCardStyle
+            list.addView(makeModalButton(
+                if (sel) "✓  ${style.title}" else style.title,
+                null,
+                if (sel) GlassTheme.ACCENT_GREEN else GlassTheme.accentPrimary(isDark)
+            ) {
+                prefs.saveCardStyleMode(style)
+                closeModal()
+                renderObsidianTiles()
+                toast("Kart tasarımı: ${style.title}")
             })
         }
 
@@ -2984,7 +3316,7 @@ class MainActivity : Activity() {
         })
 
         list.addView(TextView(this).apply {
-            text = "CamTV v2.5.1 · Urbanist Obsidian · Samsun, Atakum"
+            text = "CamTV v2.6.0 · Urbanist Obsidian · Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             gravity = Gravity.CENTER

@@ -24,6 +24,15 @@ class PrefsStore(context: Context) {
         private const val KEY_RECENT_LIST = "recent_packages_csv"
         private const val KEY_WEATHER_JSON = "weather_cache_json"
         private const val KEY_MEDIA_HISTORY_JSON = "media_session_history_json"
+        private const val KEY_CARD_STYLE_MODE = "card_style_mode"
+    }
+
+    fun getCardStyleMode(): CardStyleMode {
+        return CardStyleMode.fromId(prefs.getString(KEY_CARD_STYLE_MODE, CardStyleMode.MINIMAL_ANTHRACITE.id))
+    }
+
+    fun saveCardStyleMode(mode: CardStyleMode) {
+        prefs.edit().putString(KEY_CARD_STYLE_MODE, mode.id).apply()
     }
 
     // --- Recent apps ---

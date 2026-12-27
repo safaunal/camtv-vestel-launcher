@@ -25,9 +25,23 @@ import java.util.concurrent.Executors
  */
 class MediaSessionTrackerService : NotificationListenerService() {
 
+    data class ActivePlaybackInfo(
+        val packageName: String,
+        val title: String,
+        val isPlaying: Boolean,
+        val positionMs: Long,
+        val durationMs: Long
+    )
+
     companion object {
         @Volatile
         var isRunning: Boolean = false
+
+        @Volatile
+        var activePlayback: ActivePlaybackInfo? = null
+
+        @Volatile
+        var onActivePlaybackChanged: (() -> Unit)? = null
 
         @Volatile
         private var instance: MediaSessionTrackerService? = null
@@ -176,6 +190,16 @@ class MediaSessionTrackerService : NotificationListenerService() {
 
             val durationMs = meta.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
             val positionMs = computeAccuratePositionMs(state, durationMs)
+            val isPlayingNow = state?.state == PlaybackState.STATE_PLAYING
+
+            activePlayback = ActivePlaybackInfo(
+                packageName = pkg,
+                title = title,
+                isPlaying = isPlayingNow,
+                positionMs = positionMs,
+                durationMs = durationMs
+            )
+            onActivePlaybackChanged?.invoke()
 
             // Capture artwork bitmap or URI
             val artBitmap = meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
