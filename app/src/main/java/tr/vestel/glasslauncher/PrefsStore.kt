@@ -133,6 +133,12 @@ class PrefsStore(context: Context) {
         prefs.edit().putString(KEY_BACKDROP_CAPTION, caption).apply()
     }
 
+    fun isUiSoundEnabled(): Boolean = prefs.getBoolean("ui_sound_enabled", true)
+
+    fun saveUiSoundEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("ui_sound_enabled", enabled).apply()
+    }
+
     fun isPinsCustomized(): Boolean = prefs.getBoolean(KEY_CUSTOMIZED, false)
 
     fun getPinnedPackages(): List<String> {
