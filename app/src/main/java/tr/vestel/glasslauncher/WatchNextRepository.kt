@@ -246,7 +246,8 @@ class WatchNextRepository(
             }
         }
 
-        return result
+        val dismissed = prefs.getDismissedWatchNextIds()
+        return if (dismissed.isEmpty()) result else result.filterNot { dismissed.contains(it.id) }
     }
 
     private fun prettifyPackage(pkg: String): String {

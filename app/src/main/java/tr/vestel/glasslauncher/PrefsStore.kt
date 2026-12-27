@@ -343,7 +343,60 @@ class PrefsStore(context: Context) {
         }
     }
 
+    @Synchronized
+    fun removeMediaHistoryEntry(packageName: String, title: String) {
+        try {
+            val normTitle = title.trim().lowercase()
+            val current = getMediaHistory().toMutableList()
+            val removed = current.filter {
+                it.packageName == packageName && it.title.trim().lowercase() == normTitle
+            }
+            removed.forEach { entry ->
+                val uri = entry.artUri
+                if (uri != null && uri.startsWith("file://")) {
+                    try {
+                        java.io.File(android.net.Uri.parse(uri).path ?: "").delete()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            current.removeAll {
+                it.packageName == packageName && it.title.trim().lowercase() == normTitle
+            }
+            val arr = JSONArray()
+            for (item in current) {
+                arr.put(JSONObject().apply {
+                    put("pkg", item.packageName)
+                    put("title", item.title)
+                    put("sub", item.subtitle)
+                    put("art", item.artUri ?: "")
+                    put("uri", item.mediaUri ?: "")
+                    put("pos", item.positionMs)
+                    put("dur", item.durationMs)
+                    put("ts", item.updatedAtMs)
+                })
+            }
+            prefs.edit().putString(KEY_MEDIA_HISTORY_JSON, arr.toString()).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun getDismissedWatchNextIds(): Set<String> {
+        val raw = prefs.getString("dismissed_watch_next_ids", null) ?: return emptySet()
+        if (raw.isBlank()) return emptySet()
+        return raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    fun dismissWatchNextId(id: String) {
+        val set = getDismissedWatchNextIds().toMutableSet()
+        set.add(id)
+        prefs.edit().putString("dismissed_watch_next_ids", set.take(40).joinToString("|")).apply()
+    }
+
     fun clearMediaHistory() {
-        prefs.edit().remove(KEY_MEDIA_HISTORY_JSON).apply()
+        prefs.edit()
+            .remove(KEY_MEDIA_HISTORY_JSON)
+            .remove("dismissed_watch_next_ids")
+            .apply()
     }
 }

@@ -139,6 +139,10 @@ class MainActivity : Activity() {
     private var savedCinemaBmpBeforeSpotlight: android.graphics.Bitmap? = null
     private var savedCinemaCaptionBeforeSpotlight: String? = null
 
+    // Live Reorder Mode for Favorites dock (v2.7.0)
+    private var reorderingPkg: String? = null
+    private var reorderBanner: TextView? = null
+
     private var activePalette: GlassPalette = GlassPalette.MIDNIGHT_GLASS
     private var glassOpacity: GlassOpacityMode = GlassOpacityMode.BALANCED
     private var isDark: Boolean = true
@@ -339,6 +343,29 @@ class MainActivity : Activity() {
                 exitAmbientMode()
                 return true
             }
+            if (reorderingPkg != null && !isVolKey) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        soundEngine.playFocusTick()
+                        stepReorder(-1)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        soundEngine.playFocusTick()
+                        stepReorder(1)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP,
+                    KeyEvent.KEYCODE_DPAD_DOWN -> return true
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_BACK -> {
+                        soundEngine.playSelectClick()
+                        exitReorderMode()
+                        return true
+                    }
+                }
+            }
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_DPAD_RIGHT,
@@ -353,6 +380,10 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (reorderingPkg != null) {
+            exitReorderMode()
+            return
+        }
         if (ambientOverlay.visibility == View.VISIBLE) {
             exitAmbientMode()
             return
@@ -364,6 +395,100 @@ class MainActivity : Activity() {
         if (activeTab != HomeTab.FOR_YOU) {
             switchTab(HomeTab.FOR_YOU, focusContent = true)
             return
+        }
+    }
+
+    private fun enterReorderMode(packageName: String) {
+        reorderingPkg = packageName
+        showReorderBanner(true)
+        renderObsidianTiles()
+        focusTileByPackage(packageName)
+    }
+
+    private fun stepReorder(delta: Int) {
+        val pkg = reorderingPkg ?: return
+        val mutable = pinnedApps.toMutableList()
+        val idx = mutable.indexOfFirst { it.packageName == pkg }
+        if (idx < 0) return
+        val targetIdx = (idx + delta).coerceIn(0, mutable.size - 1)
+        if (targetIdx == idx) return
+        val item = mutable.removeAt(idx)
+        mutable.add(targetIdx, item)
+        pinnedApps = mutable
+        prefs.savePinnedPackages(mutable.map { it.packageName })
+        renderObsidianTiles()
+        focusTileByPackage(pkg)
+    }
+
+    private fun exitReorderMode() {
+        val pkg = reorderingPkg ?: return
+        reorderingPkg = null
+        showReorderBanner(false)
+        renderObsidianTiles()
+        focusTileByPackage(pkg)
+        toast("Sıralama kaydedildi")
+    }
+
+    private fun focusTileByPackage(packageName: String) {
+        val row = tilesRow ?: return
+        val idx = pinnedApps.indexOfFirst { it.packageName == packageName }
+        if (idx in 0 until row.childCount) {
+            val v = row.getChildAt(idx)
+            mainHandler.post {
+                v.requestFocus()
+                val sv = tilesScrollView
+                if (sv != null) {
+                    val targetX = (v.left - dp(40f)).coerceAtLeast(0)
+                    sv.smoothScrollTo(targetX, 0)
+                }
+            }
+        }
+    }
+
+    private fun showReorderBanner(show: Boolean) {
+        if (!show) {
+            reorderBanner?.visibility = View.GONE
+            return
+        }
+        if (reorderBanner == null) {
+            val tv = TextView(this).apply {
+                text = "‹  Taşıma Modu:  ◀ ▶ ile kaydır  ·  OK veya Geri: Bırak  ›"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextColor(Color.WHITE)
+                typeface = fontSemiBold
+                setPadding(dp(20f), dp(9f), dp(20f), dp(9f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dpF(20f)
+                    setColor(0xEA181C26.toInt())
+                    setStroke(dp(1.5f), 0xE6FFFFFF.toInt())
+                }
+                elevation = dpF(20f)
+            }
+            rootFrame.addView(
+                tv,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                ).apply { topMargin = dp(68f) }
+            )
+            reorderBanner = tv
+        }
+        reorderBanner?.visibility = View.VISIBLE
+    }
+
+    /** Prevents D-pad Left on the first item or Right on the last item of a horizontal row from jumping to another row/top bar. */
+    private fun lockHorizontalEdges(row: ViewGroup) {
+        val count = row.childCount
+        for (i in 0 until count) {
+            val child = row.getChildAt(i)
+            child.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    if (i == 0 && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return@setOnKeyListener true
+                    if (i == count - 1 && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) return@setOnKeyListener true
+                }
+                false
+            }
         }
     }
 
@@ -1259,6 +1384,7 @@ class MainActivity : Activity() {
         watchNextItems.forEachIndexed { idx, item ->
             row.addView(buildWatchNextCard(item, idx, allApps))
         }
+        lockHorizontalEdges(row)
     }
 
     private fun buildWatchNextCard(item: WatchNextItem, index: Int, allApps: List<AppItem>): View {
@@ -1436,10 +1562,15 @@ class MainActivity : Activity() {
                 )
             }
         }
+        card.isLongClickable = true
         card.setOnClickListener {
             if (!watchNextRepo.launchItem(item, appRepo, allApps)) {
                 toast("${item.title} açılamadı")
             }
+        }
+        card.setOnLongClickListener {
+            showWatchNextOptionsModal(item)
+            true
         }
         return card
     }
@@ -1468,6 +1599,7 @@ class MainActivity : Activity() {
             if (idx == 0) firstTileView = tile
             row.addView(tile)
         }
+        lockHorizontalEdges(row)
     }
 
     private fun updateNowPlayingPill() {
@@ -1791,6 +1923,13 @@ class MainActivity : Activity() {
                     tv.setTextColor(GlassTheme.inkSecondary(isDark))
                 }
                 GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.04f, liftDp = 1f)
+            }
+            chip.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    if (idx == 0 && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return@setOnKeyListener true
+                    if (idx == items.size - 1 && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) return@setOnKeyListener true
+                }
+                false
             }
             chip.setOnClickListener { action() }
             dock.addView(chip)
@@ -2587,9 +2726,9 @@ class MainActivity : Activity() {
         val bg = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             if (isDark) {
-                intArrayOf(0xB41D2433.toInt(), 0xBF111520.toInt(), 0xC80A0D15.toInt())
+                intArrayOf(0xE8202532.toInt(), 0xF2121620.toInt(), 0xF70A0D14.toInt())
             } else {
-                intArrayOf(0xD6FFFFFF.toInt(), 0xCEEEF3FA.toInt(), 0xC8E3EBF6.toInt())
+                intArrayOf(0xEEFFFFFF.toInt(), 0xEAEFF4FB.toInt(), 0xE6E5EDF8.toInt())
             }
         ).apply {
             cornerRadius = dpF(24f)
@@ -2706,17 +2845,16 @@ class MainActivity : Activity() {
         row.addView(txt)
         row.setOnFocusChangeListener { v, hasFocus ->
             if (hasFocus) {
-                rowBg.setColor(if (isDark) 0x2AFFFFFF else 0xE6FFFFFF.toInt())
-                rowBg.setStroke(dp(2f), if (isDark) 0xF2FFFFFF.toInt() else GlassTheme.ACCENT_AZURE)
+                rowBg.setColor(if (isDark) 0x2AFFFFFF else 0xF0FFFFFF.toInt())
+                rowBg.setStroke(dp(1.9f), if (isDark) 0xF5FFFFFF.toInt() else GlassTheme.ACCENT_AZURE)
                 txt.setTextColor(if (isDark) Color.WHITE else GlassTheme.inkPrimary(false))
                 icView?.setIconColor(if (isDark) Color.WHITE else GlassTheme.ACCENT_AZURE)
             } else {
-                rowBg.setColor(if (isDark) 0x11FFFFFF else 0x62FFFFFF)
+                rowBg.setColor(if (isDark) 0x11FFFFFF else 0x66FFFFFF)
                 rowBg.setStroke(dp(1f), if (isDark) 0x1CFFFFFF else 0x20101D2E)
                 txt.setTextColor(GlassTheme.inkPrimary(isDark))
                 icView?.setIconColor(accent)
             }
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.022f, liftDp = 1.5f)
         }
         row.setOnClickListener { onClick() }
         return row
@@ -2988,13 +3126,48 @@ class MainActivity : Activity() {
         openModal(panel, refreshBtn)
     }
 
+    private fun showWatchNextOptionsModal(item: WatchNextItem) {
+        val monoIcon = if (isDark) 0xDCE8EEF8.toInt() else 0xCC1A2230.toInt()
+        val panel = makeModalPanel(390f)
+        panel.addView(TextView(this).apply {
+            text = item.title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
+            setTextColor(GlassTheme.inkPrimary(isDark))
+            typeface = fontSemiBold
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }, matchWrap(bottom = 3f))
+        panel.addView(TextView(this).apply {
+            text = "${item.appLabel} · İzlemeye Devam Et"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(GlassTheme.inkTertiary(isDark))
+            typeface = fontRegular
+        }, matchWrap(bottom = 14f))
+
+        val removeBtn = makeModalButton("İzlemeye Devam Et'ten Kaldır", QuickIconView.IconType.TRASH, monoIcon) {
+            prefs.removeMediaHistoryEntry(item.packageName, item.title)
+            prefs.dismissWatchNextId(item.id)
+            closeModal()
+            refreshWatchNextAsync()
+            toast("${item.title} kaldırıldı")
+        }
+        panel.addView(removeBtn)
+
+        panel.addView(makeModalButton("Vazgeç", QuickIconView.IconType.LEFT, monoIcon) {
+            closeModal()
+        })
+
+        openModal(panel, removeBtn)
+    }
+
     private fun showAppOptionsModal(app: AppItem) {
+        val monoIcon = if (isDark) 0xDCE8EEF8.toInt() else 0xCC1A2230.toInt()
         val panel = makeModalPanel(390f)
         panel.addView(TextView(this).apply {
             text = app.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = fontMedium
+            typeface = fontSemiBold
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }, matchWrap(bottom = 12f))
@@ -3002,45 +3175,45 @@ class MainActivity : Activity() {
         val currentPins = pinnedApps.map { it.packageName }.toMutableList()
         val pinIndex = currentPins.indexOf(app.packageName)
 
-        val pinBtn = makeModalButton(
-            if (pinIndex >= 0) "Favorilerden Çıkar" else "Favorilere Sabitle",
-            QuickIconView.IconType.STAR,
-            if (pinIndex >= 0) GlassTheme.ACCENT_AMBER else GlassTheme.accentPrimary(isDark)
-        ) {
-            if (pinIndex >= 0) currentPins.removeAt(pinIndex) else currentPins.add(app.packageName)
-            prefs.savePinnedPackages(currentPins)
-            closeModal()
-            reloadAppsAndInputsAsync()
+        val firstBtn: View
+        if (pinIndex >= 0 && currentPins.size > 1) {
+            val moveBtn = makeModalButton("Taşı (Sıralamayı Değiştir)", QuickIconView.IconType.RIGHT, monoIcon) {
+                closeModal()
+                mainHandler.postDelayed({ enterReorderMode(app.packageName) }, 160L)
+            }
+            panel.addView(moveBtn)
+            firstBtn = moveBtn
+        } else {
+            firstBtn = makeModalButton(
+                if (pinIndex >= 0) "Favorilerden Çıkar" else "Favorilere Sabitle",
+                QuickIconView.IconType.STAR,
+                monoIcon
+            ) {
+                if (pinIndex >= 0) currentPins.removeAt(pinIndex) else currentPins.add(app.packageName)
+                prefs.savePinnedPackages(currentPins)
+                closeModal()
+                reloadAppsAndInputsAsync()
+            }
+            panel.addView(firstBtn)
         }
-        panel.addView(pinBtn)
 
-        if (pinIndex > 0) {
-            panel.addView(makeModalButton("Sola Taşı", QuickIconView.IconType.LEFT) {
+        if (pinIndex >= 0 && currentPins.size > 1) {
+            panel.addView(makeModalButton("Favorilerden Çıkar", QuickIconView.IconType.STAR, monoIcon) {
                 currentPins.removeAt(pinIndex)
-                currentPins.add(pinIndex - 1, app.packageName)
                 prefs.savePinnedPackages(currentPins)
                 closeModal()
                 reloadAppsAndInputsAsync()
             })
         }
-        if (pinIndex >= 0 && pinIndex < currentPins.size - 1) {
-            panel.addView(makeModalButton("Sağa Taşı", QuickIconView.IconType.RIGHT) {
-                currentPins.removeAt(pinIndex)
-                currentPins.add(pinIndex + 1, app.packageName)
-                prefs.savePinnedPackages(currentPins)
-                closeModal()
-                reloadAppsAndInputsAsync()
-            })
-        }
 
-        panel.addView(makeModalButton("Uygulamayı Gizle", QuickIconView.IconType.EYE_OFF, GlassTheme.ACCENT_AMBER) {
+        panel.addView(makeModalButton("Uygulamayı Gizle", QuickIconView.IconType.EYE_OFF, monoIcon) {
             prefs.hidePackage(app.packageName)
             closeModal()
             reloadAppsAndInputsAsync()
-            toast("${app.label} gizlendi (Ayarlar'dan geri açılabilir)")
+            toast("${app.label} gizlendi (Kontrol Merkezi'nden geri açılabilir)")
         })
 
-        panel.addView(makeModalButton("Uygulama Bilgisi", QuickIconView.IconType.INFO) {
+        panel.addView(makeModalButton("Uygulama Bilgisi", QuickIconView.IconType.INFO, monoIcon) {
             closeModal()
             try {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -3052,7 +3225,7 @@ class MainActivity : Activity() {
             }
         })
 
-        panel.addView(makeModalButton("Uygulamayı Kaldır", QuickIconView.IconType.TRASH, GlassTheme.ACCENT_RED) {
+        panel.addView(makeModalButton("Uygulamayı Kaldır", QuickIconView.IconType.TRASH, monoIcon) {
             closeModal()
             try {
                 startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")).apply {
@@ -3063,7 +3236,7 @@ class MainActivity : Activity() {
             }
         })
 
-        openModal(panel, pinBtn)
+        openModal(panel, firstBtn)
     }
 
     private fun makeSettingsDivider(): View {
@@ -3151,7 +3324,7 @@ class MainActivity : Activity() {
             letterSpacing = -0.01f
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(TextView(this).apply {
-            text = "v2.6.2 · Canlı"
+            text = "v2.7.0 · Canlı"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             typeface = fontMedium
