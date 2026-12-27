@@ -86,7 +86,35 @@ class MainActivity : Activity() {
     private var stageCityText: TextView? = null
     private var stageRainText: TextView? = null
     private var cinemaCaptionText: TextView? = null
+    private var tilesScrollView: HorizontalScrollView? = null
     private var tilesRow: LinearLayout? = null
+
+    // Urbanist embedded font family (assets/fonts/Urbanist-*.ttf)
+    private val fontLight: Typeface by lazy { loadFont("fonts/Urbanist-Light.ttf", "sans-serif-light") }
+    private val fontRegular: Typeface by lazy { loadFont("fonts/Urbanist-Regular.ttf", "sans-serif") }
+    private val fontMedium: Typeface by lazy { loadFont("fonts/Urbanist-Medium.ttf", "sans-serif-medium") }
+    private val fontSemiBold: Typeface by lazy { loadFont("fonts/Urbanist-SemiBold.ttf", "sans-serif-medium") }
+
+    private fun loadFont(assetPath: String, fallbackFamily: String): Typeface {
+        return try {
+            Typeface.createFromAsset(assets, assetPath)
+        } catch (_: Throwable) {
+            Typeface.create(fallbackFamily, Typeface.NORMAL)
+        }
+    }
+
+    private fun applyUrbanistRecursive(view: View) {
+        if (view is TextView) {
+            val tf = view.typeface
+            if (tf !== fontLight && tf !== fontMedium && tf !== fontSemiBold && tf !== fontRegular) {
+                view.typeface = fontRegular
+            }
+        } else if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                applyUrbanistRecursive(view.getChildAt(i))
+            }
+        }
+    }
 
     // Ambient overlay views
     private lateinit var ambientClockText: TextView
@@ -524,7 +552,7 @@ class MainActivity : Activity() {
             alpha = 0f
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(if (isDark) 0xF5FFFFFF.toInt() else GlassTheme.inkPrimary(false))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontMedium
             includeFontPadding = false
             setPadding(dp(11f), dp(4f), dp(11f), dp(4f))
             background = GradientDrawable().apply {
@@ -630,23 +658,6 @@ class MainActivity : Activity() {
             minimumHeight = dp(44f)
         }
 
-        // LEFT: Subtle CamTV Wordmark (clean, architectural)
-        val brand = TextView(this).apply {
-            text = "CamTV"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-            setTextColor(GlassTheme.inkTertiary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            letterSpacing = 0.06f
-        }
-        bar.addView(
-            brand,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.START or Gravity.CENTER_VERTICAL
-            )
-        )
-
         // CENTER: Single Hairline Capsule with Clean Text Tabs
         val navPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -738,7 +749,7 @@ class MainActivity : Activity() {
                     GlassTheme.inkSecondary(isDark)
                 }
             )
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontMedium
             includeFontPadding = false
             background = pillBg
             isFocusable = true
@@ -925,6 +936,7 @@ class MainActivity : Activity() {
             HomeTab.INPUTS -> buildInputsTab()
             HomeTab.APPS -> buildAppsTab()
         }
+        applyUrbanistRecursive(contentView)
         contentView.alpha = 0f
         tabContentHost.addView(
             contentView,
@@ -973,7 +985,7 @@ class MainActivity : Activity() {
             text = clockFormat.format(Date())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 82f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
+            typeface = fontLight
             includeFontPadding = false
             letterSpacing = -0.02f
         }
@@ -983,7 +995,7 @@ class MainActivity : Activity() {
             text = fullDateFormat.format(Date()).replaceFirstChar { it.uppercase(Locale("tr", "TR")) }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTextColor(GlassTheme.inkSecondary(isDark))
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            typeface = fontRegular
             setPadding(dp(3f), dp(4f), 0, 0)
         }
         clockCol.addView(stageDateText)
@@ -1012,7 +1024,7 @@ class MainActivity : Activity() {
             text = "--°"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            typeface = fontLight
             includeFontPadding = false
         }
         tempRow.addView(stageTempText)
@@ -1030,7 +1042,7 @@ class MainActivity : Activity() {
             visibility = View.GONE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTextColor(GlassTheme.ACCENT_TEAL)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontMedium
             setPadding(0, dp(2f), 0, 0)
         }
         weatherBox.addView(stageRainText)
@@ -1061,7 +1073,7 @@ class MainActivity : Activity() {
             text = "FAVORİ UYGULAMALAR"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(GlassTheme.inkTertiary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontMedium
             letterSpacing = 0.12f
         })
         rowHead.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
@@ -1075,6 +1087,7 @@ class MainActivity : Activity() {
 
         // Single Clean Row of Obsidian Cinematic App Tiles (zero white banner boxes!)
         val tilesScroll = makeHorizontalStrip()
+        tilesScrollView = tilesScroll
         val tRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1109,20 +1122,20 @@ class MainActivity : Activity() {
 
         val apps = (pinnedApps + otherApps).distinctBy { it.packageName }.take(12)
         apps.forEachIndexed { idx, app ->
-            val tile = buildObsidianAppTile(app)
+            val tile = buildObsidianAppTile(app, idx)
             if (idx == 0) firstTileView = tile
             row.addView(tile)
         }
     }
 
-    private fun buildObsidianAppTile(app: AppItem): View {
+    private fun buildObsidianAppTile(app: AppItem, index: Int): View {
         val glass = makeGlass(
             cornerRadiusPx = dpF(19f),
             shadowPadPx = dpF(4f),
             accentColor = app.accentColor,
             strongGlass = true,
             cornerWash = true,
-            drawFocusRing = false // Delegated to 60fps ElasticFocusOverlay ("sünme efekti")!
+            drawFocusRing = false // Delegated to 60fps Bold Liquid-Mercury ElasticFocusOverlay!
         )
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1153,7 +1166,7 @@ class MainActivity : Activity() {
             text = app.label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontSemiBold
             includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -1163,6 +1176,7 @@ class MainActivity : Activity() {
             text = shortTagForApp(app)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(GlassTheme.inkTertiary(isDark))
+            typeface = fontRegular
             includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -1173,6 +1187,9 @@ class MainActivity : Activity() {
             glass.setFocusedState(hasFocus)
             GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.035f, liftDp = 2f)
             if (hasFocus) {
+                if (index == 0) {
+                    tilesScrollView?.smoothScrollTo(0, 0)
+                }
                 backdropView.setFocusAmbientColor(app.accentColor, 0.75f)
                 elasticFocusOverlay.glideTo(
                     target = v,
@@ -1180,7 +1197,8 @@ class MainActivity : Activity() {
                     cornerRadiusPx = dpF(19f),
                     accent = app.accentColor,
                     isDark = isDark,
-                    insetPx = dpF(4f)
+                    insetPx = dpF(4f),
+                    scrollHost = tilesScrollView
                 )
             }
         }
@@ -1244,7 +1262,7 @@ class MainActivity : Activity() {
                 text = label
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setTextColor(GlassTheme.inkSecondary(isDark))
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = fontMedium
                 includeFontPadding = false
             }
             chip.addView(tv)
@@ -1331,7 +1349,7 @@ class MainActivity : Activity() {
             text = tuner?.label ?: "Canlı TV · Uydu Yayını"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontMedium
         })
         left.addView(TextView(this).apply {
             text = "Vestel dahili uydu ve karasal TV kanallarına anında geç"
@@ -1353,7 +1371,7 @@ class MainActivity : Activity() {
             text = "▶   Canlı TV'yi Başlat"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontMedium
         })
         launchBtn.setOnFocusChangeListener { v, hasFocus ->
             ctaBg.setFocusedState(hasFocus)
@@ -1487,7 +1505,7 @@ class MainActivity : Activity() {
             text = input.label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wide) 14.5f else 18f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontMedium
         })
         tCol.addView(TextView(this).apply {
             text = if (input.isConnected) "●  ${input.subLabel}" else input.subLabel
@@ -1555,7 +1573,7 @@ class MainActivity : Activity() {
                 text = cat.title
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setTextColor(if (sel) GlassTheme.inkPrimary(isDark) else GlassTheme.inkSecondary(isDark))
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = fontMedium
                 background = pillBg
                 isFocusable = true
                 isClickable = true
@@ -1657,7 +1675,7 @@ class MainActivity : Activity() {
             text = app.label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontMedium
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -1700,7 +1718,7 @@ class MainActivity : Activity() {
             text = clockFormat.format(Date())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 86f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
+            typeface = fontLight
             includeFontPadding = false
             letterSpacing = 0.02f
         }
@@ -1710,7 +1728,7 @@ class MainActivity : Activity() {
             text = fullDateYearFormat.format(Date()).replaceFirstChar { it.uppercase(Locale("tr", "TR")) }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             setTextColor(GlassTheme.inkSecondary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontMedium
             setPadding(0, dp(4f), 0, dp(22f))
         }
         centerCol.addView(ambientDateText)
@@ -1725,7 +1743,7 @@ class MainActivity : Activity() {
             text = "Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontMedium
         }
         weatherRow.addView(ambientWeatherText)
         centerCol.addView(weatherRow)
@@ -1886,6 +1904,7 @@ class MainActivity : Activity() {
     // -------------------------------------------------------------------------
 
     private fun openModal(cardView: View, initialFocus: View?) {
+        applyUrbanistRecursive(cardView)
         lastFocusedBeforeModal = currentFocus
         elasticFocusOverlay.hide()
         overlayHost.removeAllViews()
@@ -1963,7 +1982,7 @@ class MainActivity : Activity() {
             text = label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontMedium
         })
         row.setOnFocusChangeListener { v, hasFocus ->
             bg.setFocusedState(hasFocus)
@@ -1990,7 +2009,7 @@ class MainActivity : Activity() {
             text = "Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontMedium
         })
         val rainAlert = w?.upcomingRainAlert()
         col.addView(TextView(this).apply {
@@ -2014,7 +2033,7 @@ class MainActivity : Activity() {
                 text = "Önümüzdeki 12 Saat"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTextColor(GlassTheme.inkSecondary(isDark))
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = fontMedium
             }, matchWrap(bottom = 6f))
 
             val hScroll = makeHorizontalStrip()
@@ -2049,7 +2068,7 @@ class MainActivity : Activity() {
                     text = "${h.tempC}°"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     setTextColor(GlassTheme.inkPrimary(isDark))
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    typeface = fontMedium
                 })
                 hCard.addView(TextView(this).apply {
                     text = "%${h.precipProb}"
@@ -2079,7 +2098,7 @@ class MainActivity : Activity() {
                     text = d.dayName
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setTextColor(GlassTheme.inkPrimary(isDark))
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    typeface = fontMedium
                 })
                 dayCard.addView(WeatherIconView(this).apply { setCondition(d.weatherCode, true) },
                     LinearLayout.LayoutParams(dp(28f), dp(28f)).apply {
@@ -2090,7 +2109,7 @@ class MainActivity : Activity() {
                     text = "${d.tempMax}° / ${d.tempMin}°"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     setTextColor(GlassTheme.inkPrimary(isDark))
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    typeface = fontMedium
                 })
                 dayCard.addView(TextView(this).apply {
                     text = "Yağış %${d.precipProb}"
@@ -2116,7 +2135,7 @@ class MainActivity : Activity() {
             text = app.label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontMedium
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }, matchWrap(bottom = 12f))
@@ -2216,7 +2235,7 @@ class MainActivity : Activity() {
             text = "CamTV Ayarları"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = fontMedium
         }, matchWrap(bottom = 8f))
 
         val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
@@ -2390,7 +2409,7 @@ class MainActivity : Activity() {
         })
 
         list.addView(TextView(this).apply {
-            text = "CamTV v2.3.1 · Obsidian Liquid Glass · Samsun, Atakum"
+            text = "CamTV v2.3.2 · Urbanist Obsidian · Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             gravity = Gravity.CENTER

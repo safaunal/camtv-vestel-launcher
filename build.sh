@@ -37,6 +37,7 @@ echo "==> [2/6] Linking resources & generating R.java..."
 "$AAPT2" link \
     -I "$ANDROID_JAR" \
     --manifest "$APP_DIR/AndroidManifest.xml" \
+    -A "$APP_DIR/assets" \
     --java "$BUILD_DIR/gen" \
     -o "$BUILD_DIR/base.apk" \
     --auto-add-overlay \
@@ -83,7 +84,7 @@ if [ ! -f "$KEYSTORE" ]; then
         -dname "CN=CamTV, OU=VestelGlass, O=CamTV, L=Atakum, ST=Samsun, C=TR" >/dev/null 2>&1
 fi
 
-OUT_APK="$DIST_DIR/CamTV-Vestel-Glass-v2.3.1.apk"
+OUT_APK="$DIST_DIR/CamTV-Vestel-Glass-v2.3.2.apk"
 "$APKSIGNER" sign \
     --ks "$KEYSTORE" \
     --ks-key-alias camtv \

@@ -10,19 +10,21 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.view.View
 import android.view.ViewTreeObserver
-import android.view.animation.PathInterpolator
+import android.view.animation.LinearInterpolator
+import android.widget.HorizontalScrollView
 import java.lang.ref.WeakReference
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * 60fps Apple tvOS-style Liquid Glass Elastic Focus Lens (v2.3.1):
- * - Continuously tracks the live visual bounds of the focused view (including scale,
- *   translation, and parent HorizontalScrollView/ScrollView scrolling) on EVERY frame
- *   and on scroll changes, so it NEVER drifts outside cards on fast D-pad navigation.
- * - Uses Apple's silky ease-out spring curve (cubic-bezier 0.22, 1, 0.36, 1) with a
- *   refined leading-edge liquid glide and luminous glass specular edge instead of a
- *   harsh flat white wireframe.
+ * 60fps Bold Liquid-Mercury Elastic Focus Lens (v2.3.2):
+ * - Uses two-edge fluid physics (fast leading edge + thick delayed trailing pull,
+ *   area-conserving mid-flight vertical pinch, and subtle jelly settle).
+ * - Compensates source bounds by live HorizontalScrollView scrollDelta on EVERY frame
+ *   so scrolling past card 5 or whipping rapidly back to card 0 stays 100% fluid and
+ *   never drifts or clips.
+ * - Renders a bold 3.5dp luminous Liquid Glass rim with soft app-accent outer bloom.
  */
 class ElasticFocusOverlay(context: Context) : View(context) {
 
@@ -44,11 +46,11 @@ class ElasticFocusOverlay(context: Context) : View(context) {
 
     private var targetRef: WeakReference<View>? = null
     private var rootRef: WeakReference<View>? = null
+    private var scrollHostRef: WeakReference<HorizontalScrollView>? = null
+    private var startScrollX: Int = 0
+
     private var animator: ValueAnimator? = null
     private var animProgress: Float = 1f
-
-    // Apple-style silky spring-out curve
-    private val silkyCurve = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
 
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -61,7 +63,7 @@ class ElasticFocusOverlay(context: Context) : View(context) {
     }
 
     private val scrollListener = ViewTreeObserver.OnScrollChangedListener {
-        if (visibleActive) {
+        if (visibleActive && animProgress >= 0.99f) {
             syncToLiveTargetIfSettled()
         }
     }
@@ -91,7 +93,9 @@ class ElasticFocusOverlay(context: Context) : View(context) {
 
     fun hide() {
         animator?.cancel()
+        animProgress = 1f
         targetRef = null
+        scrollHostRef = null
         if (visibleActive) {
             visibleActive = false
             invalidate()
@@ -106,8 +110,8 @@ class ElasticFocusOverlay(context: Context) : View(context) {
         if (animProgress >= 0.99f) {
             currentRect.set(liveTargetRect)
             curRadius = toRadius
+            invalidate()
         }
-        invalidate()
     }
 
     fun glideTo(
@@ -116,10 +120,13 @@ class ElasticFocusOverlay(context: Context) : View(context) {
         cornerRadiusPx: Float,
         accent: Int,
         isDark: Boolean,
-        insetPx: Float = 0f
+        insetPx: Float = 0f,
+        scrollHost: HorizontalScrollView? = null
     ) {
         targetRef = WeakReference(target)
         rootRef = WeakReference(rootContainer)
+        scrollHostRef = if (scrollHost != null) WeakReference(scrollHost) else null
+        startScrollX = scrollHost?.scrollX ?: 0
         currentInsetPx = insetPx
         accentColor = accent
         darkMode = isDark
@@ -127,7 +134,7 @@ class ElasticFocusOverlay(context: Context) : View(context) {
         if (target.width <= 0 || target.height <= 0) {
             target.post {
                 if (target.hasFocus()) {
-                    glideTo(target, rootContainer, cornerRadiusPx, accent, isDark, insetPx)
+                    glideTo(target, rootContainer, cornerRadiusPx, accent, isDark, insetPx, scrollHost)
                 }
             }
             return
@@ -142,14 +149,13 @@ class ElasticFocusOverlay(context: Context) : View(context) {
         toRadius = cornerRadiusPx
         visibleActive = true
 
-        // Only do horizontal/nearby elastic glide; snap cleanly when jumping across distant bands
-        if (!wasVisible || dy > GlassTheme.dp(context, 130f) || dx > GlassTheme.dp(context, 560f)) {
+        // Only do fluid horizontal/nearby glide; snap cleanly when jumping across distant bands
+        if (!wasVisible || dy > GlassTheme.dp(context, 130f) || dx > GlassTheme.dp(context, 620f)) {
             animator?.cancel()
             animProgress = 1f
             currentRect.set(liveTargetRect)
             curRadius = toRadius
             invalidate()
-            // Re-sync after view scale/scroll finishes settling
             postDelayed({ syncToLiveTargetIfSettled() }, 180L)
             return
         }
@@ -158,51 +164,78 @@ class ElasticFocusOverlay(context: Context) : View(context) {
         fromRadius = curRadius
         animProgress = 0f
 
+        val maxPinchPx = GlassTheme.dp(context, 9.0f)
+        val maxJellyPx = GlassTheme.dp(context, 2.2f)
+        val maxRadBoostPx = GlassTheme.dp(context, 9.0f)
+
         animator?.cancel()
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 210L
-            interpolator = silkyCurve
+            duration = 300L
+            interpolator = LinearInterpolator()
             addUpdateListener { va ->
-                val p = va.animatedValue as Float
-                animProgress = p
+                val t = va.animatedValue as Float
+                animProgress = t
 
-                // Re-read target's LIVE screen rect every single frame so HorizontalScrollView
-                // movement and card scale/lift NEVER cause the lens to drift out of bounds!
                 val tView = targetRef?.get()
                 val rView = rootRef?.get()
                 if (tView != null && rView != null && tView.isShown) {
                     computeLiveVisualRect(tView, rView, liveTargetRect)
                 }
 
-                // Refined, subtle liquid stretch: leading edge glides slightly ahead of trailing edge
-                val lead = (p * 1.14f).coerceAtMost(1f)
-                val trail = ((p - 0.10f) / 0.90f).coerceIn(0f, 1f)
+                // Compensate source rect by live horizontal scroll delta so off-screen cards 6..12
+                // and fast return to card 0 glide with the exact same silky liquidity!
+                val curScrollX = scrollHostRef?.get()?.scrollX ?: startScrollX
+                val scrollDelta = (curScrollX - startScrollX).toFloat()
+                val adjSrcL = fromRect.left - scrollDelta
+                val adjSrcR = fromRect.right - scrollDelta
 
-                val movingRight = liveTargetRect.centerX() >= fromRect.centerX()
-                val movingDown = liveTargetRect.centerY() >= fromRect.centerY()
+                // Liquid-mercury two-edge physics:
+                val leadT = (t * 1.45f).coerceAtMost(1f)
+                val leadRaw = 1f - (1f - leadT).pow(4)
+                val overshoot = if (t > 0.55f) {
+                    sin(((t - 0.55f) / 0.45f) * Math.PI).toFloat() * 0.04f * (1f - t) * 2.2f
+                } else 0f
+                val lead = leadRaw + overshoot
 
-                val curL = if (movingRight) lerp(fromRect.left, liveTargetRect.left, trail) else lerp(fromRect.left, liveTargetRect.left, lead)
-                val curR = if (movingRight) lerp(fromRect.right, liveTargetRect.right, lead) else lerp(fromRect.right, liveTargetRect.right, trail)
-                val curT = if (movingDown) lerp(fromRect.top, liveTargetRect.top, trail) else lerp(fromRect.top, liveTargetRect.top, lead)
-                val curB = if (movingDown) lerp(fromRect.bottom, liveTargetRect.bottom, lead) else lerp(fromRect.bottom, liveTargetRect.bottom, trail)
+                val trailNorm = ((t - 0.14f) / 0.86f).coerceIn(0f, 1f)
+                val trailPow = trailNorm.pow(2.15f)
+                val trailSmooth = trailPow * (2f - trailPow)
 
-                // Ultra-gentle liquid vertical breathing mid-glide (max 1.8dp)
-                val mid = sin(p * Math.PI).toFloat()
-                val isHoriz = abs(liveTargetRect.centerX() - fromRect.centerX()) > abs(liveTargetRect.centerY() - fromRect.centerY())
-                val breathe = if (isHoriz) mid * GlassTheme.dp(context, 1.8f) else 0f
+                val movingRight = liveTargetRect.left >= adjSrcL
+                val curL = if (movingRight) {
+                    lerp(adjSrcL, liveTargetRect.left, trailSmooth)
+                } else {
+                    lerp(adjSrcL, liveTargetRect.left, lead)
+                }
+                val curR = if (movingRight) {
+                    lerp(adjSrcR, liveTargetRect.right, lead)
+                } else {
+                    lerp(adjSrcR, liveTargetRect.right, trailSmooth)
+                }
 
-                currentRect.set(curL, curT + breathe, curR, curB - breathe)
-                curRadius = lerp(fromRadius, toRadius, p)
+                val stretch = ((curR - curL) - liveTargetRect.width()).coerceAtLeast(0f)
+                val pinch = (stretch * 0.11f).coerceAtMost(maxPinchPx)
+                val jelly = if (t > 0.65f) {
+                    sin(((t - 0.65f) / 0.35f) * Math.PI).toFloat() * maxJellyPx
+                } else 0f
+
+                val easeOutCubic = 1f - (1f - t).pow(3)
+                val curT = lerp(fromRect.top, liveTargetRect.top, easeOutCubic) + pinch - jelly
+                val curB = lerp(fromRect.bottom, liveTargetRect.bottom, easeOutCubic) - pinch + jelly
+
+                if (t >= 0.999f) {
+                    currentRect.set(liveTargetRect)
+                    curRadius = toRadius
+                } else {
+                    currentRect.set(curL, curT, curR.coerceAtLeast(curL + 16f), curB.coerceAtLeast(curT + 16f))
+                    curRadius = lerp(fromRadius, toRadius, easeOutCubic) + (stretch * 0.08f).coerceAtMost(maxRadBoostPx)
+                }
                 invalidate()
             }
             start()
         }
     }
 
-    /**
-     * Computes the exact visual bounds of [target] inside [root] accounting for live
-     * scaleX/scaleY, translation, and any ancestor scroll offset.
-     */
     private fun computeLiveVisualRect(target: View, root: View, out: RectF): Boolean {
         if (target.width <= 0 || target.height <= 0) return false
         target.getLocationInWindow(tmpTargetLoc)
@@ -229,51 +262,51 @@ class ElasticFocusOverlay(context: Context) : View(context) {
 
         val r = curRadius.coerceAtMost(minOf(currentRect.width(), currentRect.height()) * 0.5f)
 
-        // 1. Soft atmospheric accent outer glow (never harsh)
-        val haloW = GlassTheme.dp(context, 5.5f)
+        // 1. Bold app-tinted outer bloom
+        val haloW = GlassTheme.dp(context, 7.5f)
         haloPaint.strokeWidth = haloW
-        haloPaint.color = GlassTheme.withAlpha(accentColor, if (darkMode) 0.24f else 0.18f)
+        haloPaint.color = GlassTheme.withAlpha(accentColor, if (darkMode) 0.36f else 0.24f)
         glowRect.set(
-            currentRect.left - haloW * 0.2f,
-            currentRect.top - haloW * 0.2f,
-            currentRect.right + haloW * 0.2f,
-            currentRect.bottom + haloW * 0.2f
+            currentRect.left - haloW * 0.22f,
+            currentRect.top - haloW * 0.22f,
+            currentRect.right + haloW * 0.22f,
+            currentRect.bottom + haloW * 0.22f
         )
-        canvas.drawRoundRect(glowRect, r + haloW * 0.15f, r + haloW * 0.15f, haloPaint)
+        canvas.drawRoundRect(glowRect, r + haloW * 0.18f, r + haloW * 0.18f, haloPaint)
 
-        // 2. Luminous Liquid Glass surface sheen (subtle optical refraction feel)
+        // 2. Luminous Liquid Glass surface highlight
         fillPaint.shader = LinearGradient(
             currentRect.left, currentRect.top,
-            currentRect.right * 0.6f, currentRect.bottom,
+            currentRect.right * 0.65f, currentRect.bottom,
             intArrayOf(
-                GlassTheme.withAlpha(Color.WHITE, if (darkMode) 0.13f else 0.22f),
-                GlassTheme.withAlpha(Color.WHITE, 0.02f),
-                GlassTheme.withAlpha(accentColor, if (darkMode) 0.10f else 0.07f)
+                GlassTheme.withAlpha(Color.WHITE, if (darkMode) 0.18f else 0.26f),
+                GlassTheme.withAlpha(Color.WHITE, 0.03f),
+                GlassTheme.withAlpha(accentColor, if (darkMode) 0.14f else 0.08f)
             ),
-            floatArrayOf(0f, 0.45f, 1f),
+            floatArrayOf(0f, 0.46f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawRoundRect(currentRect, r, r, fillPaint)
 
-        // 3. Refined specular Liquid Glass rim (bright top-left light catch, soft tinted bottom)
-        rimPaint.strokeWidth = GlassTheme.dp(context, 1.8f)
+        // 3. Bold 3.4dp luminous white Liquid Glass rim
+        rimPaint.strokeWidth = GlassTheme.dp(context, 3.4f)
         rimPaint.shader = LinearGradient(
             currentRect.left, currentRect.top,
             currentRect.right, currentRect.bottom,
             if (darkMode) {
                 intArrayOf(
-                    0xE6FFFFFF.toInt(),
-                    0x66FFFFFF,
-                    GlassTheme.withAlpha(accentColor, 0.72f)
+                    0xFAFFFFFF.toInt(),
+                    0xCCFFFFFF.toInt(),
+                    GlassTheme.withAlpha(accentColor, 0.88f)
                 )
             } else {
                 intArrayOf(
                     GlassTheme.ACCENT_AZURE,
-                    GlassTheme.withAlpha(GlassTheme.ACCENT_AZURE, 0.65f),
+                    GlassTheme.withAlpha(GlassTheme.ACCENT_AZURE, 0.78f),
                     GlassTheme.ACCENT_AZURE
                 )
             },
-            floatArrayOf(0f, 0.5f, 1f),
+            floatArrayOf(0f, 0.55f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawRoundRect(currentRect, r, r, rimPaint)
