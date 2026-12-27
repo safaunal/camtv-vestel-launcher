@@ -13,6 +13,19 @@ data class AppItem(
     val isPinned: Boolean = false
 )
 
+data class WatchNextItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val appLabel: String,
+    val packageName: String,
+    val posterUri: String?,
+    val intentUri: String?,
+    val progressPct: Int,
+    val accentColor: Int,
+    val isRealWatchNext: Boolean
+)
+
 enum class TvInputKind {
     TUNER,
     HDMI,

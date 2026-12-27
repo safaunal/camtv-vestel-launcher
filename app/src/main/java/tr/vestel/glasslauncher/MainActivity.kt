@@ -60,6 +60,7 @@ class MainActivity : Activity() {
     private lateinit var inputRepo: TvInputRepository
     private lateinit var weatherRepo: WeatherRepository
     private lateinit var cinemaRepo: CinemaBackdropRepository
+    private lateinit var watchNextRepo: WatchNextRepository
     private lateinit var soundEngine: UiSoundEngine
     private lateinit var audioManager: AudioManager
 
@@ -80,6 +81,7 @@ class MainActivity : Activity() {
     private val navTabViews = mutableMapOf<HomeTab, Pair<TextView, GradientDrawable>>()
 
     // Editorial Stage views (FOR_YOU tab)
+    private var forYouScrollView: ScrollView? = null
     private var stageClockText: TextView? = null
     private var stageDateText: TextView? = null
     private var stageWeatherIcon: WeatherIconView? = null
@@ -89,6 +91,9 @@ class MainActivity : Activity() {
     private var cinemaCaptionText: TextView? = null
     private var tilesScrollView: HorizontalScrollView? = null
     private var tilesRow: LinearLayout? = null
+    private var watchNextScrollView: HorizontalScrollView? = null
+    private var watchNextRow: LinearLayout? = null
+    private var watchNextItems: List<WatchNextItem> = emptyList()
 
     // Urbanist embedded font family (assets/fonts/Urbanist-*.ttf)
     private val fontLight: Typeface by lazy { loadFont("fonts/Urbanist-Light.ttf", "sans-serif-light") }
@@ -195,6 +200,7 @@ class MainActivity : Activity() {
         inputRepo = TvInputRepository(this)
         weatherRepo = WeatherRepository(prefs)
         cinemaRepo = CinemaBackdropRepository(this, prefs)
+        watchNextRepo = WatchNextRepository(this, prefs)
         soundEngine = UiSoundEngine(this).apply { enabled = prefs.isUiSoundEnabled() }
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -253,6 +259,7 @@ class MainActivity : Activity() {
             applyImmersiveUi()
             backdropView.setPalette(prefs.getPalette())
             backdropView.startAmbientAnimation()
+            refreshWatchNextAsync()
         }
         updateClockAndStatus()
         mainHandler.removeCallbacks(clockTick)
@@ -976,10 +983,24 @@ class MainActivity : Activity() {
      * - Floating bottom tvOS Dock for Live TV / HDMI Inputs / All Apps + subtle cinema caption
      */
     private fun buildForYouTab(): View {
+        val vScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipChildren = false
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setOnScrollChangeListener { _, _, _, _, _ ->
+                if (::elasticFocusOverlay.isInitialized) {
+                    elasticFocusOverlay.syncToLiveTargetIfSettled()
+                }
+            }
+        }
+        forYouScrollView = vScroll
+
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
+            setPadding(0, 0, 0, dp(24f))
         }
 
         // Upper Editorial Stage (Option A — Pure typography, zero heavy boxes!)
@@ -988,7 +1009,7 @@ class MainActivity : Activity() {
             gravity = Gravity.BOTTOM
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(4f), dp(28f), dp(4f), dp(34f))
+            setPadding(dp(4f), dp(26f), dp(4f), dp(32f))
         }
 
         val clockCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1012,7 +1033,7 @@ class MainActivity : Activity() {
         clockCol.addView(stageDateText)
         stageRow.addView(clockCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        // Clickable Samsun, Atakum Weather Summary (opens 12h + 4d modal)
+        // Clickable Samsun, Atakum Weather Summary (opens W2 Split Editorial modal)
         val weatherTouchBg = GradientDrawable().apply {
             cornerRadius = dpF(18f)
             setColor(Color.TRANSPARENT)
@@ -1060,6 +1081,7 @@ class MainActivity : Activity() {
 
         weatherBox.setOnFocusChangeListener { v, hasFocus ->
             if (hasFocus) {
+                forYouScrollView?.smoothScrollTo(0, 0)
                 weatherTouchBg.setColor(if (isDark) 0x1AFFFFFF else 0x55FFFFFF)
                 elasticFocusOverlay.glideTo(v, rootFrame, dpF(18f), GlassTheme.ACCENT_TEAL, isDark)
             } else {
@@ -1110,20 +1132,236 @@ class MainActivity : Activity() {
         tilesScroll.addView(tRow)
         col.addView(tilesScroll, matchWrap())
 
-        // Flexible spacer pushing the bottom tvOS Dock cleanly to the bottom edge
-        col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-
-        // Bottom Floating tvOS Obsidian Dock (Live TV + HDMI Inputs + All Apps)
+        // Bottom Floating tvOS Obsidian Dock (sits cleanly at bottom of first screenfold)
         col.addView(buildBottomObsidianDock(), LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = dp(2f)
+            topMargin = dp(24f)
+            bottomMargin = dp(28f)
         })
 
+        // --- 2ND LAYER (Scrolls smoothly into view on D-pad Down; zero clutter on opening screen!) ---
+        col.addView(TextView(this).apply {
+            text = "İZLEMEYE DEVAM ET"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(GlassTheme.inkTertiary(isDark))
+            typeface = fontMedium
+            letterSpacing = 0.12f
+            setPadding(dp(4f), dp(4f), dp(4f), dp(10f))
+        }, matchWrap())
+
+        val wnScroll = makeHorizontalStrip()
+        watchNextScrollView = wnScroll
+        val wnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(2f), dp(6f), dp(24f), dp(14f))
+        }
+        watchNextRow = wnRow
+        wnScroll.addView(wnRow)
+        col.addView(wnScroll, matchWrap())
+
+        vScroll.addView(col, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
         renderObsidianTiles()
-        return col
+        renderWatchNextRow()
+        return vScroll
+    }
+
+    private fun renderWatchNextRow() {
+        val row = watchNextRow ?: return
+        row.removeAllViews()
+        val allApps = (pinnedApps + otherApps).distinctBy { it.packageName }
+        watchNextItems.forEachIndexed { idx, item ->
+            row.addView(buildWatchNextCard(item, idx, allApps))
+        }
+    }
+
+    private fun buildWatchNextCard(item: WatchNextItem, index: Int, allApps: List<AppItem>): View {
+        val glass = makeGlass(
+            cornerRadiusPx = dpF(18f),
+            shadowPadPx = dpF(4f),
+            accentColor = item.accentColor,
+            strongGlass = true,
+            cornerWash = true,
+            drawFocusRing = false
+        )
+        val card = FrameLayout(this).apply {
+            background = glass
+            isFocusable = true
+            isClickable = true
+            clipChildren = true
+            layoutParams = LinearLayout.LayoutParams(dp(220f), dp(128f)).apply {
+                rightMargin = dp(14f)
+            }
+        }
+
+        // Optional 16:9 Watch Next poster artwork (async loaded) + dark cinema scrim
+        if (!item.posterUri.isNullOrBlank()) {
+            val posterWrap = FrameLayout(this).apply {
+                outlineProvider = roundedOutline(dpF(15f))
+                clipToOutline = true
+            }
+            val posterImg = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+            }
+            posterWrap.addView(posterImg, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+            posterWrap.addView(View(this).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(0x26080A10, 0xE6080A10.toInt())
+                )
+            }, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+            val m = dp(4f)
+            card.addView(posterWrap, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ).apply { setMargins(m, m, m, m) })
+
+            ioExecutor.execute {
+                val bmp = watchNextRepo.loadPosterBlocking(item.posterUri)
+                if (bmp != null) {
+                    mainHandler.post { posterImg.setImageBitmap(bmp) }
+                }
+            }
+        }
+
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+        }
+
+        // Top badge row: app pill (or app icon + pill for hybrid cards)
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val matchedApp = allApps.firstOrNull { it.packageName == item.packageName }
+        if (!item.isRealWatchNext && matchedApp?.icon != null) {
+            topRow.addView(ImageView(this).apply {
+                setImageDrawable(matchedApp.icon)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                outlineProvider = roundedOutline(dpF(8f))
+                clipToOutline = true
+            }, LinearLayout.LayoutParams(dp(26f), dp(26f)).apply { rightMargin = dp(8f) })
+        }
+        topRow.addView(TextView(this).apply {
+            text = item.appLabel
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextColor(0xE6FFFFFF.toInt())
+            typeface = fontSemiBold
+            includeFontPadding = false
+            setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
+            background = GradientDrawable().apply {
+                cornerRadius = dpF(10f)
+                setColor(0xAA0A0D14.toInt())
+                setStroke(dp(1f), 0x2EFFFFFF)
+            }
+        })
+        inner.addView(topRow)
+
+        inner.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        inner.addView(TextView(this).apply {
+            text = item.title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(GlassTheme.inkPrimary(isDark))
+            typeface = fontSemiBold
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+
+        inner.addView(TextView(this).apply {
+            text = item.subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(GlassTheme.inkSecondary(isDark))
+            typeface = fontRegular
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(2f), 0, 0)
+        })
+
+        // Thin luminous progress bar when playback progress is known
+        if (item.progressPct > 0) {
+            val pct = item.progressPct.coerceIn(5, 100) / 100f
+            val track = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = GradientDrawable().apply {
+                    cornerRadius = dpF(2f)
+                    setColor(0x38FFFFFF)
+                }
+            }
+            track.addView(View(this).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(0xFF5AC8FA.toInt(), 0xFFFFFFFF.toInt())
+                ).apply { cornerRadius = dpF(2f) }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, pct))
+            if (pct < 1f) {
+                track.addView(View(this), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - pct))
+            }
+            inner.addView(track, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(3.5f)
+            ).apply { topMargin = dp(7f) })
+        }
+
+        card.addView(inner, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        card.setOnFocusChangeListener { v, hasFocus ->
+            glass.setFocusedState(hasFocus)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.035f, liftDp = 2f)
+            if (hasFocus) {
+                if (index == 0) watchNextScrollView?.smoothScrollTo(0, 0)
+                backdropView.setFocusAmbientColor(item.accentColor, 0.75f)
+                elasticFocusOverlay.glideTo(
+                    target = v,
+                    rootContainer = rootFrame,
+                    cornerRadiusPx = dpF(18f),
+                    accent = item.accentColor,
+                    isDark = isDark,
+                    insetPx = dpF(4f),
+                    scrollHost = watchNextScrollView
+                )
+            }
+        }
+        card.setOnClickListener {
+            if (!watchNextRepo.launchItem(item, appRepo, allApps)) {
+                toast("${item.title} açılamadı")
+            }
+        }
+        return card
+    }
+
+    private fun refreshWatchNextAsync() {
+        ioExecutor.execute {
+            val allApps = (pinnedApps + otherApps).distinctBy { it.packageName }
+            val items = watchNextRepo.loadItems(allApps)
+            mainHandler.post {
+                watchNextItems = items
+                if (activeTab == HomeTab.FOR_YOU) {
+                    renderWatchNextRow()
+                }
+            }
+        }
     }
 
     private fun renderObsidianTiles() {
@@ -1824,11 +2062,13 @@ class MainActivity : Activity() {
         ioExecutor.execute {
             val (pinned, others) = appRepo.loadApps()
             val inputs = inputRepo.loadInputs()
+            val wn = watchNextRepo.loadItems((pinned + others).distinctBy { it.packageName })
             mainHandler.post {
                 val hadFocus = currentFocus
                 pinnedApps = pinned
                 otherApps = others
                 tvInputs = inputs
+                watchNextItems = wn
                 renderActiveTab(focusContent = hadFocus == null || !hadFocus.isShown)
             }
         }
@@ -2637,7 +2877,7 @@ class MainActivity : Activity() {
         })
 
         list.addView(TextView(this).apply {
-            text = "CamTV v2.3.4 · Urbanist Obsidian · Samsun, Atakum"
+            text = "CamTV v2.4.0 · Urbanist Obsidian · Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             gravity = Gravity.CENTER
