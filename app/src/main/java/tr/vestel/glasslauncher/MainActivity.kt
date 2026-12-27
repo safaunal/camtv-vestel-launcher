@@ -589,8 +589,13 @@ class MainActivity : Activity() {
             )
         )
 
-        // Layer 3: Modal Overlay Host
-        overlayHost = FrameLayout(this).apply {
+        // Layer 3: Modal Overlay Host (strict D-pad focus trap)
+        overlayHost = object : FrameLayout(this) {
+            override fun focusSearch(focused: View?, direction: Int): View? {
+                val next = android.view.FocusFinder.getInstance().findNextFocus(this, focused, direction)
+                return next ?: focused
+            }
+        }.apply {
             visibility = View.GONE
             clipChildren = false
             clipToPadding = false
@@ -2171,17 +2176,31 @@ class MainActivity : Activity() {
     // Liquid Glass Modals (Weather, App Options, Settings)
     // -------------------------------------------------------------------------
 
+    private fun setBackgroundFocusBlocked(blocked: Boolean) {
+        val mode = if (blocked) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_AFTER_DESCENDANTS
+        for (i in 0 until rootFrame.childCount) {
+            val child = rootFrame.getChildAt(i)
+            if (child === overlayHost) continue
+            if (child is ViewGroup) {
+                child.descendantFocusability = mode
+            }
+        }
+    }
+
     private fun openModal(cardView: View, initialFocus: View?) {
         applyUrbanistRecursive(cardView)
         lastFocusedBeforeModal = currentFocus
         elasticFocusOverlay.hide()
+        setBackgroundFocusBlocked(true)
+
         overlayHost.removeAllViews()
         overlayHost.visibility = View.VISIBLE
         overlayHost.alpha = 0f
 
         val scrim = View(this).apply {
-            setBackgroundColor(GlassTheme.modalScrim(isDark))
+            setBackgroundColor(if (isDark) 0x7404060B else 0x3D0E1624)
             isClickable = true
+            isFocusable = false
             setOnClickListener { closeModal() }
         }
         overlayHost.addView(scrim, FrameLayout.LayoutParams(
@@ -2197,48 +2216,52 @@ class MainActivity : Activity() {
 
         cardView.scaleX = 0.94f
         cardView.scaleY = 0.94f
-        overlayHost.animate().alpha(1f).setDuration(180L).start()
-        cardView.animate().scaleX(1f).scaleY(1f).setDuration(220L).start()
+        overlayHost.animate().alpha(1f).setDuration(170L).start()
+        cardView.animate().scaleX(1f).scaleY(1f).setDuration(210L).start()
 
-        mainHandler.post { initialFocus?.requestFocus() }
+        mainHandler.post {
+            val target = initialFocus ?: cardView
+            target.requestFocus()
+        }
     }
 
     private fun closeModal() {
-        overlayHost.animate().alpha(0f).setDuration(150L).withEndAction {
+        overlayHost.animate().alpha(0f).setDuration(140L).withEndAction {
             overlayHost.removeAllViews()
             overlayHost.visibility = View.GONE
+            setBackgroundFocusBlocked(false)
             lastFocusedBeforeModal?.requestFocus()
             lastFocusedBeforeModal = null
         }.start()
     }
 
-    private fun makeModalPanel(widthDp: Float): LinearLayout {
+    private fun makeModalPanel(widthDp: Float, padH: Float = 22f, padV: Float = 20f): LinearLayout {
         val bg = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             if (isDark) {
-                intArrayOf(0xF5181E2E.toInt(), 0xFA0C0F18.toInt(), 0xFC080A10.toInt())
+                intArrayOf(0xB41D2433.toInt(), 0xBF111520.toInt(), 0xC80A0D15.toInt())
             } else {
-                intArrayOf(0xF5FFFFFF.toInt(), 0xF2F2F6FC.toInt(), 0xF0E8EFF9.toInt())
+                intArrayOf(0xD6FFFFFF.toInt(), 0xCEEEF3FA.toInt(), 0xC8E3EBF6.toInt())
             }
         ).apply {
-            cornerRadius = dpF(26f)
-            setStroke(dp(1.2f), if (isDark) 0x2BFFFFFF else 0x33101D2E)
+            cornerRadius = dpF(24f)
+            setStroke(dp(1.25f), if (isDark) 0x3DFFFFFF else 0x42101D2E)
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = bg
-            elevation = dpF(18f)
-            setPadding(dp(26f), dp(24f), dp(26f), dp(24f))
+            elevation = dpF(20f)
+            setPadding(dp(padH), dp(padV), dp(padH), dp(padV))
             minimumWidth = dp(widthDp)
             layoutParams = LinearLayout.LayoutParams(dp(widthDp), ViewGroup.LayoutParams.WRAP_CONTENT)
         }
     }
 
-    private fun makeSubTileDrawable(radiusDp: Float = 14f): GradientDrawable {
+    private fun makeSubTileDrawable(radiusDp: Float = 13f): GradientDrawable {
         return GradientDrawable().apply {
             cornerRadius = dpF(radiusDp)
-            setColor(if (isDark) 0x10FFFFFF else 0x66FFFFFF)
-            setStroke(dp(1f), if (isDark) 0x18FFFFFF else 0x22101D2E)
+            setColor(if (isDark) 0x13FFFFFF else 0x5AFFFFFF)
+            setStroke(dp(1f), if (isDark) 0x1EFFFFFF else 0x22101D2E)
         }
     }
 
@@ -2249,9 +2272,9 @@ class MainActivity : Activity() {
         onClick: () -> Unit
     ): LinearLayout {
         val pillBg = GradientDrawable().apply {
-            cornerRadius = dpF(22f)
-            setColor(if (isDark) 0x1EFFFFFF else 0xAAFFFFFF.toInt())
-            setStroke(dp(1.5f), if (isDark) 0x44FFFFFF else 0x33101D2E)
+            cornerRadius = dpF(20f)
+            setColor(if (isDark) 0x1CFFFFFF else 0x99FFFFFF.toInt())
+            setStroke(dp(1.3f), if (isDark) 0x40FFFFFF else 0x33101D2E)
         }
         val btn = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2259,7 +2282,7 @@ class MainActivity : Activity() {
             background = pillBg
             isFocusable = true
             isClickable = true
-            setPadding(dp(18f), dp(10f), dp(20f), dp(10f))
+            setPadding(dp(14f), dp(8f), dp(16f), dp(8f))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -2268,11 +2291,11 @@ class MainActivity : Activity() {
         var icView: QuickIconView? = null
         if (icon != null) {
             icView = QuickIconView(this, icon).apply { setIconColor(GlassTheme.inkPrimary(isDark)) }
-            btn.addView(icView, LinearLayout.LayoutParams(dp(16f), dp(16f)).apply { rightMargin = dp(8f) })
+            btn.addView(icView, LinearLayout.LayoutParams(dp(14f), dp(14f)).apply { rightMargin = dp(7f) })
         }
         val txt = TextView(this).apply {
             text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(GlassTheme.inkPrimary(isDark))
             typeface = fontSemiBold
             includeFontPadding = false
@@ -2281,17 +2304,17 @@ class MainActivity : Activity() {
 
         btn.setOnFocusChangeListener { v, hasFocus ->
             if (hasFocus) {
-                pillBg.setColor(if (isDark) 0x2EFFFFFF else GlassTheme.ACCENT_AZURE)
-                pillBg.setStroke(dp(2.5f), if (isDark) 0xF5FFFFFF.toInt() else GlassTheme.ACCENT_AZURE)
-                txt.setTextColor(if (isDark) Color.WHITE else Color.WHITE)
+                pillBg.setColor(if (isDark) 0x30FFFFFF else GlassTheme.ACCENT_AZURE)
+                pillBg.setStroke(dp(2.2f), if (isDark) 0xF5FFFFFF.toInt() else GlassTheme.ACCENT_AZURE)
+                txt.setTextColor(Color.WHITE)
                 icView?.setIconColor(Color.WHITE)
             } else {
-                pillBg.setColor(if (isDark) 0x1EFFFFFF else 0xAAFFFFFF.toInt())
-                pillBg.setStroke(dp(1.5f), if (isDark) 0x44FFFFFF else 0x33101D2E)
+                pillBg.setColor(if (isDark) 0x1CFFFFFF else 0x99FFFFFF.toInt())
+                pillBg.setStroke(dp(1.3f), if (isDark) 0x40FFFFFF else 0x33101D2E)
                 txt.setTextColor(GlassTheme.inkPrimary(isDark))
                 icView?.setIconColor(GlassTheme.inkPrimary(isDark))
             }
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.05f, liftDp = 2f)
         }
         btn.setOnClickListener { onClick() }
         return btn
@@ -2303,32 +2326,49 @@ class MainActivity : Activity() {
         accent: Int = GlassTheme.accentPrimary(isDark),
         onClick: () -> Unit
     ): LinearLayout {
-        val bg = makeGlass(dpF(14f), dpF(3f), accent)
+        val rowBg = GradientDrawable().apply {
+            cornerRadius = dpF(14f)
+            setColor(if (isDark) 0x11FFFFFF else 0x62FFFFFF)
+            setStroke(dp(1f), if (isDark) 0x1CFFFFFF else 0x20101D2E)
+        }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = bg
+            background = rowBg
             isFocusable = true
             isClickable = true
-            setPadding(dp(15f), dp(11f), dp(15f), dp(11f))
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(7f) }
+            ).apply { bottomMargin = dp(6f) }
         }
+        var icView: QuickIconView? = null
         if (icon != null) {
-            val ic = QuickIconView(this, icon).apply { setIconColor(accent) }
-            row.addView(ic, LinearLayout.LayoutParams(dp(19f), dp(19f)).apply { rightMargin = dp(11f) })
+            icView = QuickIconView(this, icon).apply { setIconColor(accent) }
+            row.addView(icView, LinearLayout.LayoutParams(dp(17f), dp(17f)).apply { rightMargin = dp(11f) })
         }
-        row.addView(TextView(this).apply {
+        val txt = TextView(this).apply {
             text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f)
             setTextColor(GlassTheme.inkPrimary(isDark))
             typeface = fontMedium
-        })
+            includeFontPadding = false
+        }
+        row.addView(txt)
         row.setOnFocusChangeListener { v, hasFocus ->
-            bg.setFocusedState(hasFocus)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.03f, liftDp = 2f)
+            if (hasFocus) {
+                rowBg.setColor(if (isDark) 0x2AFFFFFF else 0xE6FFFFFF.toInt())
+                rowBg.setStroke(dp(2f), if (isDark) 0xF2FFFFFF.toInt() else GlassTheme.ACCENT_AZURE)
+                txt.setTextColor(if (isDark) Color.WHITE else GlassTheme.inkPrimary(false))
+                icView?.setIconColor(if (isDark) Color.WHITE else GlassTheme.ACCENT_AZURE)
+            } else {
+                rowBg.setColor(if (isDark) 0x11FFFFFF else 0x62FFFFFF)
+                rowBg.setStroke(dp(1f), if (isDark) 0x1CFFFFFF else 0x20101D2E)
+                txt.setTextColor(GlassTheme.inkPrimary(isDark))
+                icView?.setIconColor(accent)
+            }
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.022f, liftDp = 1.5f)
         }
         row.setOnClickListener { onClick() }
         return row
@@ -2340,7 +2380,7 @@ class MainActivity : Activity() {
      * Right: 12-hour horizontal strip + 4-day forecast rows with temperature range bars
      */
     private fun showWeatherModal() {
-        val panel = makeModalPanel(740f)
+        val panel = makeModalPanel(600f, padH = 18f, padV = 16f)
         val w = currentWeather
 
         val splitRow = LinearLayout(this).apply {
@@ -2349,46 +2389,46 @@ class MainActivity : Activity() {
             clipToPadding = false
         }
 
-        // --- LEFT COLUMN (Summary + Metrics + Compact "Yenile" Pill) ---
+        // --- LEFT COLUMN (Compact Summary + Metrics + Compact "Yenile" Pill) ---
         val leftCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(0, 0, dp(22f), 0)
+            setPadding(0, 0, dp(16f), 0)
         }
 
         leftCol.addView(TextView(this).apply {
             text = "Samsun, Atakum"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             setTextColor(GlassTheme.inkPrimary(isDark))
             typeface = fontSemiBold
         })
         val rainAlert = w?.upcomingRainAlert()
         leftCol.addView(TextView(this).apply {
             text = if (w != null) WeatherRepository.describeCode(w.weatherCode) else "Canlı veri bekleniyor..."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTextColor(GlassTheme.ACCENT_TEAL)
             typeface = fontMedium
-            setPadding(0, dp(2f), 0, 0)
+            setPadding(0, dp(1f), 0, 0)
         })
         if (rainAlert != null) {
             leftCol.addView(TextView(this).apply {
                 text = rainAlert
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setTextColor(GlassTheme.accentPrimary(isDark))
                 typeface = fontMedium
-                setPadding(0, dp(2f), 0, 0)
+                setPadding(0, dp(1f), 0, 0)
             })
         }
 
         val heroTempRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(14f), 0, dp(16f))
+            setPadding(0, dp(10f), 0, dp(10f))
         }
         heroTempRow.addView(TextView(this).apply {
             text = if (w != null) "${w.temperatureC}°" else "--°"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 58f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 44f)
             setTextColor(GlassTheme.inkPrimary(isDark))
             typeface = fontLight
             includeFontPadding = false
@@ -2396,28 +2436,28 @@ class MainActivity : Activity() {
         })
         heroTempRow.addView(WeatherIconView(this).apply {
             setCondition(w?.weatherCode ?: 2, w?.isDay ?: true)
-        }, LinearLayout.LayoutParams(dp(44f), dp(44f)).apply { leftMargin = dp(12f) })
+        }, LinearLayout.LayoutParams(dp(34f), dp(34f)).apply { leftMargin = dp(10f) })
         leftCol.addView(heroTempRow)
 
         fun addMetricChip(label: String, value: String) {
             val chip = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = makeSubTileDrawable(12f)
-                setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+                background = makeSubTileDrawable(10f)
+                setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(7f) }
+                ).apply { bottomMargin = dp(5f) }
             }
             chip.addView(TextView(this).apply {
                 text = label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setTextColor(GlassTheme.inkSecondary(isDark))
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             chip.addView(TextView(this).apply {
                 text = value
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTextColor(GlassTheme.inkPrimary(isDark))
                 typeface = fontSemiBold
             })
@@ -2435,19 +2475,19 @@ class MainActivity : Activity() {
             closeModal()
             refreshWeatherAsync(silent = false)
         }
-        (refreshBtn.layoutParams as LinearLayout.LayoutParams).topMargin = dp(12f)
+        (refreshBtn.layoutParams as LinearLayout.LayoutParams).topMargin = dp(8f)
         leftCol.addView(refreshBtn)
 
-        splitRow.addView(leftCol, LinearLayout.LayoutParams(dp(230f), ViewGroup.LayoutParams.MATCH_PARENT))
+        splitRow.addView(leftCol, LinearLayout.LayoutParams(dp(184f), ViewGroup.LayoutParams.MATCH_PARENT))
 
         // Vertical Hairline Divider
         splitRow.addView(View(this).apply {
-            setBackgroundColor(if (isDark) 0x1AFFFFFF else 0x22101D2E)
+            setBackgroundColor(if (isDark) 0x1EFFFFFF else 0x22101D2E)
         }, LinearLayout.LayoutParams(dp(1f), ViewGroup.LayoutParams.MATCH_PARENT).apply {
-            rightMargin = dp(22f)
+            rightMargin = dp(16f)
         })
 
-        // --- RIGHT COLUMN (12-Hour Strip + 4-Day Rows with Temperature Range Bars) ---
+        // --- RIGHT COLUMN (Compact 12-Hour Strip + 4-Day Rows) ---
         val rightCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -2455,11 +2495,11 @@ class MainActivity : Activity() {
         if (w != null && w.hourly.isNotEmpty()) {
             rightCol.addView(TextView(this).apply {
                 text = "ÖNÜMÜZDEKİ SAATLER"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                 setTextColor(GlassTheme.inkTertiary(isDark))
                 typeface = fontMedium
                 letterSpacing = 0.10f
-            }, matchWrap(bottom = 8f))
+            }, matchWrap(bottom = 6f))
 
             val hScroll = makeHorizontalStrip()
             val hRow = LinearLayout(this).apply {
@@ -2471,49 +2511,49 @@ class MainActivity : Activity() {
                 val hCard = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    background = makeSubTileDrawable(14f)
-                    setPadding(dp(8f), dp(9f), dp(8f), dp(9f))
-                    layoutParams = LinearLayout.LayoutParams(dp(64f), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        rightMargin = dp(7f)
+                    background = makeSubTileDrawable(11f)
+                    setPadding(dp(6f), dp(7f), dp(6f), dp(7f))
+                    layoutParams = LinearLayout.LayoutParams(dp(54f), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        rightMargin = dp(6f)
                     }
                 }
                 hCard.addView(TextView(this).apply {
                     text = h.hourLabel
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                     setTextColor(GlassTheme.inkSecondary(isDark))
                 })
                 hCard.addView(WeatherIconView(this).apply {
                     val hr = h.hourLabel.substringBefore(":").toIntOrNull() ?: 12
                     setCondition(h.weatherCode, hr in 7..19)
-                }, LinearLayout.LayoutParams(dp(22f), dp(22f)).apply {
-                    topMargin = dp(4f)
-                    bottomMargin = dp(4f)
+                }, LinearLayout.LayoutParams(dp(18f), dp(18f)).apply {
+                    topMargin = dp(3f)
+                    bottomMargin = dp(3f)
                 })
                 hCard.addView(TextView(this).apply {
                     text = "${h.tempC}°"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setTextColor(GlassTheme.inkPrimary(isDark))
                     typeface = fontSemiBold
                 })
                 hCard.addView(TextView(this).apply {
                     text = "%${h.precipProb}"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.8f)
                     setTextColor(if (rainy) GlassTheme.ACCENT_TEAL else GlassTheme.inkTertiary(isDark))
                 })
                 hRow.addView(hCard)
             }
             hScroll.addView(hRow)
-            rightCol.addView(hScroll, matchWrap(bottom = 16f))
+            rightCol.addView(hScroll, matchWrap(bottom = 12f))
         }
 
         if (w != null && w.daily.isNotEmpty()) {
             rightCol.addView(TextView(this).apply {
                 text = "4 GÜNLÜK TAHMİN"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                 setTextColor(GlassTheme.inkTertiary(isDark))
                 typeface = fontMedium
                 letterSpacing = 0.10f
-            }, matchWrap(bottom = 8f))
+            }, matchWrap(bottom = 6f))
 
             val minAll = w.daily.minOf { it.tempMin }
             val maxAll = w.daily.maxOf { it.tempMax }
@@ -2523,37 +2563,37 @@ class MainActivity : Activity() {
                 val dayRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = makeSubTileDrawable(14f)
-                    setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+                    background = makeSubTileDrawable(11f)
+                    setPadding(dp(11f), dp(7f), dp(11f), dp(7f))
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = dp(7f) }
+                    ).apply { bottomMargin = dp(5f) }
                 }
                 dayRow.addView(TextView(this).apply {
                     text = d.dayName
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f)
                     setTextColor(GlassTheme.inkPrimary(isDark))
                     typeface = fontSemiBold
-                }, LinearLayout.LayoutParams(dp(54f), ViewGroup.LayoutParams.WRAP_CONTENT))
+                }, LinearLayout.LayoutParams(dp(46f), ViewGroup.LayoutParams.WRAP_CONTENT))
 
                 dayRow.addView(WeatherIconView(this).apply {
                     setCondition(d.weatherCode, true)
-                }, LinearLayout.LayoutParams(dp(22f), dp(22f)).apply { rightMargin = dp(8f) })
+                }, LinearLayout.LayoutParams(dp(18f), dp(18f)).apply { rightMargin = dp(7f) })
 
                 dayRow.addView(TextView(this).apply {
                     text = "%${d.precipProb}"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                     setTextColor(if (d.precipProb >= 50) GlassTheme.ACCENT_TEAL else GlassTheme.inkTertiary(isDark))
-                }, LinearLayout.LayoutParams(dp(38f), ViewGroup.LayoutParams.WRAP_CONTENT))
+                }, LinearLayout.LayoutParams(dp(32f), ViewGroup.LayoutParams.WRAP_CONTENT))
 
                 dayRow.addView(TextView(this).apply {
                     text = "${d.tempMin}°"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     setTextColor(GlassTheme.inkTertiary(isDark))
                     gravity = Gravity.END
-                }, LinearLayout.LayoutParams(dp(28f), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    rightMargin = dp(10f)
+                }, LinearLayout.LayoutParams(dp(24f), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    rightMargin = dp(8f)
                 })
 
                 // Proportional Apple-Weather style temperature range bar
@@ -2563,7 +2603,7 @@ class MainActivity : Activity() {
                     orientation = LinearLayout.HORIZONTAL
                     background = GradientDrawable().apply {
                         cornerRadius = dpF(3f)
-                        setColor(if (isDark) 0x1CFFFFFF else 0x22101D2E)
+                        setColor(if (isDark) 0x1EFFFFFF else 0x22101D2E)
                     }
                 }
                 if (startFrac > 0.01f) {
@@ -2579,15 +2619,15 @@ class MainActivity : Activity() {
                 if (remFrac > 0.01f) {
                     barWrap.addView(View(this), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, remFrac))
                 }
-                dayRow.addView(barWrap, LinearLayout.LayoutParams(0, dp(5f), 1f))
+                dayRow.addView(barWrap, LinearLayout.LayoutParams(0, dp(4.5f), 1f))
 
                 dayRow.addView(TextView(this).apply {
                     text = "${d.tempMax}°"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f)
                     setTextColor(GlassTheme.inkPrimary(isDark))
                     typeface = fontSemiBold
                     gravity = Gravity.END
-                }, LinearLayout.LayoutParams(dp(30f), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                }, LinearLayout.LayoutParams(dp(26f), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     leftMargin = dp(10f)
                 })
 
@@ -2701,16 +2741,40 @@ class MainActivity : Activity() {
     }
 
     private fun showSettingsModal() {
-        val panel = makeModalPanel(520f)
-        panel.addView(TextView(this).apply {
-            text = "CamTV Ayarları"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = fontMedium
-        }, matchWrap(bottom = 8f))
+        val panel = makeModalPanel(476f, padH = 22f, padV = 18f)
+        panel.clipChildren = false
+        panel.clipToPadding = false
 
-        val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        headerRow.addView(TextView(this).apply {
+            text = "CamTV Ayarları"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
+            setTextColor(GlassTheme.inkPrimary(isDark))
+            typeface = fontSemiBold
+            letterSpacing = -0.01f
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        headerRow.addView(TextView(this).apply {
+            text = "v2.5.1 · Obsidian"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(GlassTheme.inkTertiary(isDark))
+            typeface = fontMedium
+        })
+        panel.addView(headerRow, matchWrap(bottom = 12f))
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipChildren = false
+            clipToPadding = false
+        }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(2f), dp(2f), dp(2f), dp(4f))
+        }
 
         val ambientNowBtn = makeModalButton("Bekleme Modunu Şimdi Başlat", QuickIconView.IconType.CLOCK) {
             closeModal()
@@ -2920,7 +2984,7 @@ class MainActivity : Activity() {
         })
 
         list.addView(TextView(this).apply {
-            text = "CamTV v2.5.0 · Urbanist Obsidian · Samsun, Atakum"
+            text = "CamTV v2.5.1 · Urbanist Obsidian · Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             gravity = Gravity.CENTER
