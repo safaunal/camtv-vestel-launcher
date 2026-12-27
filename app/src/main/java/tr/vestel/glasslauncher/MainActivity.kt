@@ -1514,27 +1514,11 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Upgrade #4: Dynamic Spotlight — focusing an app shows its last watched item & banner if captured. */
+    /** Upgrade #4: Dynamic Spotlight — shows last watched title & timestamp caption without replacing high-res cinema backdrop. */
     private fun applyAppSpotlight(app: AppItem?) {
-        val cap = cinemaCaptionText
+        val cap = cinemaCaptionText ?: return
         if (app == null) {
-            savedCinemaBmpBeforeSpotlight?.let { backdropView.setCinemaBitmap(it) }
-            savedCinemaBmpBeforeSpotlight = null
-            if (savedCinemaCaptionBeforeSpotlight != null && cap != null) {
-                cap.text = savedCinemaCaptionBeforeSpotlight
-                cap.visibility = if (savedCinemaCaptionBeforeSpotlight!!.isNotBlank()) View.VISIBLE else View.GONE
-            }
-            savedCinemaCaptionBeforeSpotlight = null
-            return
-        }
-
-        val entry = prefs.getMediaHistory().firstOrNull { it.packageName == app.packageName }
-        if (entry == null) {
-            if (savedCinemaBmpBeforeSpotlight != null) {
-                backdropView.setCinemaBitmap(savedCinemaBmpBeforeSpotlight)
-                savedCinemaBmpBeforeSpotlight = null
-            }
-            if (savedCinemaCaptionBeforeSpotlight != null && cap != null) {
+            if (savedCinemaCaptionBeforeSpotlight != null) {
                 cap.text = savedCinemaCaptionBeforeSpotlight
                 cap.visibility = if (savedCinemaCaptionBeforeSpotlight!!.isNotBlank()) View.VISIBLE else View.GONE
                 savedCinemaCaptionBeforeSpotlight = null
@@ -1542,25 +1526,23 @@ class MainActivity : Activity() {
             return
         }
 
-        if (savedCinemaCaptionBeforeSpotlight == null && cap != null) {
+        val entry = prefs.getMediaHistory().firstOrNull { it.packageName == app.packageName }
+        if (entry == null) {
+            if (savedCinemaCaptionBeforeSpotlight != null) {
+                cap.text = savedCinemaCaptionBeforeSpotlight
+                cap.visibility = if (savedCinemaCaptionBeforeSpotlight!!.isNotBlank()) View.VISIBLE else View.GONE
+                savedCinemaCaptionBeforeSpotlight = null
+            }
+            return
+        }
+
+        if (savedCinemaCaptionBeforeSpotlight == null) {
             savedCinemaCaptionBeforeSpotlight = cap.text?.toString() ?: ""
         }
         val tb = WatchNextRepository.formatTimeBadge(entry.positionMs, entry.durationMs)
         val spotLabel = if (tb != null) "▶ ${entry.title}  ·  $tb" else "▶ ${entry.title}"
-        cap?.text = spotLabel
-        cap?.visibility = View.VISIBLE
-
-        if (!entry.artUri.isNullOrBlank()) {
-            if (savedCinemaBmpBeforeSpotlight == null) {
-                savedCinemaBmpBeforeSpotlight = backdropView.getCurrentCinemaBitmap()
-            }
-            ioExecutor.execute {
-                val bmp = watchNextRepo.loadPosterBlocking(entry.artUri)
-                if (bmp != null) {
-                    mainHandler.post { backdropView.setCinemaBitmap(bmp) }
-                }
-            }
-        }
+        cap.text = spotLabel
+        cap.visibility = View.VISIBLE
     }
 
     private fun buildObsidianAppTile(app: AppItem, index: Int): View {
@@ -3169,7 +3151,7 @@ class MainActivity : Activity() {
             letterSpacing = -0.01f
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(TextView(this).apply {
-            text = "v2.6.1 · Canlı"
+            text = "v2.6.2 · Canlı"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             typeface = fontMedium
