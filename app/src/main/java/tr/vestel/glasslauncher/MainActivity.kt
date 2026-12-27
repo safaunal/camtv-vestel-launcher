@@ -2523,8 +2523,9 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
+        val lpW = cardView.layoutParams?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
         overlayHost.addView(cardView, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
+            lpW,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.CENTER
         ))
@@ -2536,6 +2537,56 @@ class MainActivity : Activity() {
 
         mainHandler.post {
             val target = initialFocus ?: cardView
+            target.requestFocus()
+        }
+    }
+
+    private fun openRightDrawerModal(drawerView: View, widthDp: Float, initialFocus: View?) {
+        applyUrbanistRecursive(drawerView)
+        lastFocusedBeforeModal = currentFocus
+        elasticFocusOverlay.hide()
+        setBackgroundFocusBlocked(true)
+
+        overlayHost.removeAllViews()
+        overlayHost.visibility = View.VISIBLE
+        overlayHost.alpha = 0f
+
+        // Soft left-to-right gradient scrim so the live home screen stays clearly visible on the left!
+        val scrim = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                if (isDark) {
+                    intArrayOf(0x1E04060B, 0x5C04060B, 0xA804060B.toInt())
+                } else {
+                    intArrayOf(0x100B1220, 0x3A0B1220, 0x6E0B1220)
+                }
+            )
+            isClickable = true
+            isFocusable = false
+            setOnClickListener { closeModal() }
+        }
+        overlayHost.addView(scrim, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        val margin = dp(16f)
+        overlayHost.addView(drawerView, FrameLayout.LayoutParams(
+            dp(widthDp),
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            Gravity.END or Gravity.CENTER_VERTICAL
+        ).apply {
+            topMargin = margin
+            bottomMargin = margin
+            rightMargin = margin
+        })
+
+        drawerView.translationX = dpF(36f)
+        overlayHost.animate().alpha(1f).setDuration(170L).start()
+        drawerView.animate().translationX(0f).setDuration(220L).start()
+
+        mainHandler.post {
+            val target = initialFocus ?: drawerView
             target.requestFocus()
         }
     }
@@ -3055,281 +3106,437 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showSettingsModal() {
-        val panel = makeModalPanel(476f, padH = 22f, padV = 18f)
-        panel.clipChildren = false
-        panel.clipToPadding = false
+    private fun showSettingsModal(initialFocusIndex: Int = 0) {
+        val radius = dpF(24f)
+        val drawer = FrameLayout(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                if (isDark) {
+                    intArrayOf(0xEB232731.toInt(), 0xF2151820.toInt(), 0xF70D0F15.toInt())
+                } else {
+                    intArrayOf(0xF2FAFCFF.toInt(), 0xEEEDF2FA.toInt(), 0xEAE3EBF6.toInt())
+                }
+            ).apply {
+                cornerRadius = radius
+                setStroke(dp(1.25f), if (isDark) 0x38FFFFFF else 0x3A101D2E)
+            }
+            elevation = dpF(22f)
+            clipChildren = true
+            clipToPadding = true
+        }
 
-        val headerRow = LinearLayout(this).apply {
+        // Subtle monochromatic film grain clipped strictly to drawer pill
+        drawer.addView(object : View(this@MainActivity) {
+            private val gPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                shader = GrainTexturePool.getShader()
+                alpha = if (isDark) 24 else 14
+            }
+            private val cPath = android.graphics.Path()
+            private val rF = android.graphics.RectF()
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                val w = width.toFloat()
+                val h = height.toFloat()
+                if (w <= 0f || h <= 0f) return
+                rF.set(0f, 0f, w, h)
+                val s = canvas.save()
+                cPath.reset()
+                cPath.addRoundRect(rF, radius, radius, android.graphics.Path.Direction.CW)
+                canvas.clipPath(cPath)
+                canvas.drawRect(rF, gPaint)
+                canvas.restoreToCount(s)
+            }
+        }, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        val shell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(18f), dp(16f), dp(14f))
+        }
+
+        // Header
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4f), 0, dp(4f), dp(12f))
         }
-        headerRow.addView(TextView(this).apply {
-            text = "CamTV Ayarları"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
+        header.addView(TextView(this).apply {
+            text = "Kontrol Merkezi"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
             setTextColor(GlassTheme.inkPrimary(isDark))
             typeface = fontSemiBold
             letterSpacing = -0.01f
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        headerRow.addView(TextView(this).apply {
-            text = "v2.6.0 · Obsidian"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        header.addView(TextView(this).apply {
+            text = "v2.6.1 · Canlı"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             typeface = fontMedium
         })
-        panel.addView(headerRow, matchWrap(bottom = 12f))
+        shell.addView(header)
 
+        // Subtle header divider
+        shell.addView(View(this).apply {
+            setBackgroundColor(if (isDark) 0x1AFFFFFF else 0x1E101D2E)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)).apply {
+            bottomMargin = dp(10f)
+        })
+
+        // Strictly clipped ScrollView — zero overflow above header or below footer!
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            clipChildren = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
+            isFocusable = false
         }
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
-            setPadding(dp(2f), dp(2f), dp(2f), dp(4f))
+            setPadding(dp(4f), dp(2f), dp(4f), dp(4f))
         }
 
-        val ambientNowBtn = makeModalButton("Bekleme Modunu Şimdi Başlat", QuickIconView.IconType.CLOCK) {
+        val rows = mutableListOf<View>()
+
+        fun addControlRow(
+            label: String,
+            initialValue: String,
+            valueColor: Int = if (isDark) 0xFFD0D9E8.toInt() else GlassTheme.ACCENT_AZURE,
+            onStep: ((delta: Int, valueTv: TextView) -> Unit)? = null,
+            onAction: (() -> Unit)? = null
+        ): LinearLayout {
+            val rowBg = GradientDrawable().apply {
+                cornerRadius = dpF(13f)
+                setColor(if (isDark) 0x10FFFFFF else 0x6EFFFFFF)
+                setStroke(dp(1f), if (isDark) 0x18FFFFFF else 0x20101D2E)
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = rowBg
+                isFocusable = true
+                isClickable = true
+                setPadding(dp(13f), dp(11f), dp(13f), dp(11f))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(7f) }
+            }
+            val kTv = TextView(this).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
+                setTextColor(GlassTheme.inkPrimary(isDark))
+                typeface = fontMedium
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            val vTv = TextView(this).apply {
+                text = initialValue
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(valueColor)
+                typeface = fontSemiBold
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.END
+            }
+            row.addView(kTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(8f)
+            })
+            row.addView(vTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+            // Crisp focus state with ZERO scaleX overflow so left/right borders never clip!
+            row.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    rowBg.setColor(if (isDark) 0x28FFFFFF else 0xF2FFFFFF.toInt())
+                    rowBg.setStroke(dp(1.9f), if (isDark) 0xF5FFFFFF.toInt() else GlassTheme.ACCENT_AZURE)
+                    kTv.setTextColor(if (isDark) Color.WHITE else GlassTheme.inkPrimary(false))
+                    if (onStep != null) vTv.setTextColor(if (isDark) Color.WHITE else GlassTheme.ACCENT_AZURE)
+                } else {
+                    rowBg.setColor(if (isDark) 0x10FFFFFF else 0x6EFFFFFF)
+                    rowBg.setStroke(dp(1f), if (isDark) 0x18FFFFFF else 0x20101D2E)
+                    kTv.setTextColor(GlassTheme.inkPrimary(isDark))
+                    vTv.setTextColor(valueColor)
+                }
+            }
+
+            if (onStep != null) {
+                row.setOnKeyListener { _, keyCode, event ->
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        when (keyCode) {
+                            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                soundEngine.playSelectClick()
+                                onStep(-1, vTv)
+                                return@setOnKeyListener true
+                            }
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                soundEngine.playSelectClick()
+                                onStep(1, vTv)
+                                return@setOnKeyListener true
+                            }
+                        }
+                    }
+                    false
+                }
+                row.setOnClickListener {
+                    soundEngine.playSelectClick()
+                    onStep(1, vTv)
+                }
+            } else if (onAction != null) {
+                row.setOnClickListener { onAction() }
+            }
+
+            rows.add(row)
+            list.addView(row)
+            return row
+        }
+
+        fun shortPaletteName(p: GlassPalette): String = when (p) {
+            GlassPalette.AUTO -> "Otomatik"
+            GlassPalette.MIDNIGHT_GLASS -> "Obsidian Cam"
+            GlassPalette.BLACK_SEA_NIGHT -> "Karadeniz Gece"
+            GlassPalette.GLACIER_NIGHT -> "Kristal Buzul"
+            GlassPalette.DARK_AURORA -> "Karbon Aurora"
+            GlassPalette.MORNING_PEARL -> "Sabah İncisi"
+            GlassPalette.SKY_BREEZE -> "Atakum Sahil"
+            GlassPalette.SUNSET_PEACH -> "Gün Batımı"
+        }
+
+        fun shortCardName(m: CardStyleMode): String = when (m) {
+            CardStyleMode.MINIMAL_ANTHRACITE -> "Antrasit Grenli"
+            CardStyleMode.CLASSIC_GLASS -> "Klasik Cam"
+        }
+
+        fun shortBgName(m: BackdropMode): String = when (m) {
+            BackdropMode.CINEMA -> "Film & Dizi"
+            BackdropMode.OBSIDIAN -> "Saf Obsidian"
+        }
+
+        fun shortIntervalName(iv: BackdropInterval): String = when (iv) {
+            BackdropInterval.MIN_5 -> "5 dk"
+            BackdropInterval.MIN_15 -> "15 dk"
+            BackdropInterval.MIN_30 -> "30 dk"
+        }
+
+        fun shortOpacityName(op: GlassOpacityMode): String = when (op) {
+            GlassOpacityMode.TRANSPARENT -> "Şeffaf"
+            GlassOpacityMode.BALANCED -> "Dengeli"
+            GlassOpacityMode.FROSTED -> "Mat"
+        }
+
+        fun shortAmbientName(am: AmbientTimeout): String = when (am) {
+            AmbientTimeout.OFF -> "Kapalı"
+            AmbientTimeout.MIN_1 -> "1 dk"
+            AmbientTimeout.MIN_3 -> "3 dk"
+            AmbientTimeout.MIN_5 -> "5 dk"
+        }
+
+        // 1. Live Theme Stepper
+        val palettes = GlassPalette.values()
+        addControlRow(
+            label = "Tema",
+            initialValue = "‹ ${shortPaletteName(prefs.getPalette())} ›",
+            onStep = { delta, tv ->
+                val curIdx = palettes.indexOf(prefs.getPalette()).coerceAtLeast(0)
+                val next = palettes[(curIdx + delta + palettes.size) % palettes.size]
+                val prevDark = isDark
+                prefs.savePalette(next)
+                tv.text = "‹ ${shortPaletteName(next)} ›"
+                val nextDark = GlassTheme.resolveActivePalette(next).isDark
+                if (prevDark != nextDark) {
+                    applyThemeAndRebuild()
+                    mainHandler.post { showSettingsModal(initialFocusIndex = 0) }
+                } else {
+                    syncActivePalette()
+                    backdropView.setPalette(next)
+                }
+            }
+        )
+
+        // 2. Live Card Style Stepper
+        val cardStyles = CardStyleMode.values()
+        addControlRow(
+            label = "Kart Tasarımı",
+            initialValue = "‹ ${shortCardName(prefs.getCardStyleMode())} ›",
+            onStep = { delta, tv ->
+                val curIdx = cardStyles.indexOf(prefs.getCardStyleMode()).coerceAtLeast(0)
+                val next = cardStyles[(curIdx + delta + cardStyles.size) % cardStyles.size]
+                prefs.saveCardStyleMode(next)
+                tv.text = "‹ ${shortCardName(next)} ›"
+                renderObsidianTiles()
+            }
+        )
+
+        // 3. Live Backdrop Mode Stepper
+        val bgModes = BackdropMode.values()
+        addControlRow(
+            label = "Arka Plan",
+            initialValue = "‹ ${shortBgName(prefs.getBackdropMode())} ›",
+            onStep = { delta, tv ->
+                val curIdx = bgModes.indexOf(prefs.getBackdropMode()).coerceAtLeast(0)
+                val next = bgModes[(curIdx + delta + bgModes.size) % bgModes.size]
+                prefs.saveBackdropMode(next)
+                tv.text = "‹ ${shortBgName(next)} ›"
+                initCinemaBackdropAsync()
+            }
+        )
+
+        // 4. Live Backdrop Interval Stepper
+        val intervals = BackdropInterval.values()
+        addControlRow(
+            label = "Afiş Süresi",
+            initialValue = "‹ ${shortIntervalName(prefs.getBackdropInterval())} ›",
+            onStep = { delta, tv ->
+                val curIdx = intervals.indexOf(prefs.getBackdropInterval()).coerceAtLeast(0)
+                val next = intervals[(curIdx + delta + intervals.size) % intervals.size]
+                prefs.saveBackdropInterval(next)
+                tv.text = "‹ ${shortIntervalName(next)} ›"
+                scheduleBackdropRotation()
+            }
+        )
+
+        // 5. Live Glass Opacity Stepper
+        val opacities = GlassOpacityMode.values()
+        addControlRow(
+            label = "Cam Yoğunluğu",
+            initialValue = "‹ ${shortOpacityName(prefs.getGlassOpacity())} ›",
+            onStep = { delta, tv ->
+                val curIdx = opacities.indexOf(prefs.getGlassOpacity()).coerceAtLeast(0)
+                val next = opacities[(curIdx + delta + opacities.size) % opacities.size]
+                prefs.saveGlassOpacity(next)
+                glassOpacity = next
+                tv.text = "‹ ${shortOpacityName(next)} ›"
+                renderObsidianTiles()
+            }
+        )
+
+        // 6. Live Focus Sound Toggle
+        val soundInitial = prefs.isUiSoundEnabled()
+        addControlRow(
+            label = "Odak Sesi",
+            initialValue = if (soundInitial) "Açık" else "Kapalı",
+            valueColor = if (soundInitial) GlassTheme.ACCENT_GREEN else GlassTheme.inkTertiary(isDark),
+            onStep = { _, tv ->
+                val next = !prefs.isUiSoundEnabled()
+                prefs.saveUiSoundEnabled(next)
+                soundEngine.enabled = next
+                tv.text = if (next) "Açık" else "Kapalı"
+                tv.setTextColor(if (next) GlassTheme.ACCENT_GREEN else GlassTheme.inkTertiary(isDark))
+            }
+        )
+
+        // 7. Live Ambient Timeout Stepper
+        val ambients = AmbientTimeout.values()
+        addControlRow(
+            label = "Bekleme Süresi",
+            initialValue = "‹ ${shortAmbientName(prefs.getAmbientTimeout())} ›",
+            onStep = { delta, tv ->
+                val curIdx = ambients.indexOf(prefs.getAmbientTimeout()).coerceAtLeast(0)
+                val next = ambients[(curIdx + delta + ambients.size) % ambients.size]
+                prefs.saveAmbientTimeout(next)
+                tv.text = "‹ ${shortAmbientName(next)} ›"
+                resetAmbientTimer()
+            }
+        )
+
+        // 8. Quick Actions
+        addControlRow("Bekleme Modu", "Başlat ›") {
             closeModal()
             mainHandler.postDelayed({ enterAmbientMode() }, 180L)
         }
-        list.addView(ambientNowBtn)
 
         if (prefs.getBackdropMode() == BackdropMode.CINEMA) {
-            list.addView(makeModalButton("Şimdi Yeni Film/Dizi Afişi Getir", QuickIconView.IconType.REFRESH) {
-                closeModal()
+            addControlRow("Yeni Film/Dizi Afişi", "Getir ›") {
                 fetchNextCinemaBackdropAsync(silent = false)
-            })
-        }
-
-        list.addView(makeSettingsDivider())
-        list.addView(makeSettingsSubheader("Kart Tasarımı"))
-        val curCardStyle = prefs.getCardStyleMode()
-        CardStyleMode.values().forEach { style ->
-            val sel = style == curCardStyle
-            list.addView(makeModalButton(
-                if (sel) "✓  ${style.title}" else style.title,
-                null,
-                if (sel) GlassTheme.ACCENT_GREEN else GlassTheme.accentPrimary(isDark)
-            ) {
-                prefs.saveCardStyleMode(style)
-                closeModal()
-                renderObsidianTiles()
-                toast("Kart tasarımı: ${style.title}")
-            })
-        }
-
-        list.addView(makeSettingsDivider())
-        list.addView(makeSettingsSubheader("Arka Plan Modu"))
-        val curBgMode = prefs.getBackdropMode()
-        BackdropMode.values().forEach { mode ->
-            val sel = mode == curBgMode
-            list.addView(makeModalButton(
-                if (sel) "✓  ${mode.title}" else mode.title,
-                null,
-                if (sel) GlassTheme.ACCENT_GREEN else GlassTheme.accentPrimary(isDark)
-            ) {
-                prefs.saveBackdropMode(mode)
-                closeModal()
-                initCinemaBackdropAsync()
-                toast("Arka plan: ${mode.title}")
-            })
-        }
-
-        list.addView(makeSettingsDivider())
-        list.addView(makeSettingsSubheader("Film & Dizi Afişi Değişim Süresi"))
-        val curInterval = prefs.getBackdropInterval()
-        BackdropInterval.values().forEach { iv ->
-            val sel = iv == curInterval
-            list.addView(makeModalButton(
-                if (sel) "✓  ${iv.title}" else iv.title,
-                QuickIconView.IconType.CLOCK,
-                if (sel) GlassTheme.ACCENT_GREEN else GlassTheme.accentPrimary(isDark)
-            ) {
-                prefs.saveBackdropInterval(iv)
-                scheduleBackdropRotation()
-                toast("Afiş değişimi: ${iv.title}")
-                closeModal()
-            })
-        }
-
-        list.addView(makeSettingsDivider())
-        list.addView(makeSettingsSubheader("Açık ve Koyu Cam Temaları"))
-        val currentSel = prefs.getPalette()
-        GlassPalette.values().forEach { pal ->
-            val selected = pal == currentSel
-            val iconType = when {
-                pal == GlassPalette.AUTO -> null
-                pal.isDark -> QuickIconView.IconType.MOON
-                else -> QuickIconView.IconType.SUN
             }
-            list.addView(makeModalButton(
-                if (selected) "✓  ${pal.title}" else pal.title,
-                iconType,
-                if (selected) GlassTheme.ACCENT_GREEN else GlassTheme.accentPrimary(isDark)
-            ) {
-                prefs.savePalette(pal)
-                applyThemeAndRebuild()
-                toast("Tema: ${pal.title}")
-            })
         }
 
-        list.addView(makeSettingsDivider())
-        list.addView(makeSettingsSubheader("Cam Saydamlığı"))
-        val curOpacity = prefs.getGlassOpacity()
-        GlassOpacityMode.values().forEach { op ->
-            val sel = op == curOpacity
-            list.addView(makeModalButton(
-                if (sel) "✓  ${op.title}" else op.title,
-                null,
-                if (sel) GlassTheme.ACCENT_GREEN else GlassTheme.accentPrimary(isDark)
-            ) {
-                prefs.saveGlassOpacity(op)
-                applyThemeAndRebuild()
-                toast("Cam saydamlığı: ${op.title}")
-            })
+        // 9. Services & System
+        val globalVolActive = VolumeAccessibilityService.isRunning
+        addControlRow(
+            label = "Global Ses Barı",
+            initialValue = if (globalVolActive) "✓ Aktif" else "Aç ›",
+            valueColor = if (globalVolActive) GlassTheme.ACCENT_GREEN else GlassTheme.ACCENT_AMBER
+        ) {
+            closeModal()
+            openSystemIntent(Settings.ACTION_ACCESSIBILITY_SETTINGS, Settings.ACTION_SETTINGS)
         }
 
-        list.addView(makeSettingsDivider())
-        list.addView(makeSettingsSubheader("Dinamik Odak Işık Süzmesi"))
-        val curDyn = prefs.getDynamicBgIntensity()
-        DynamicBgIntensity.values().forEach { lvl ->
-            val sel = lvl == curDyn
-            list.addView(makeModalButton(
-                if (sel) "✓  ${lvl.title}" else lvl.title,
-                null,
-                if (sel) GlassTheme.ACCENT_GREEN else GlassTheme.accentPrimary(isDark)
-            ) {
-                prefs.saveDynamicBgIntensity(lvl)
-                backdropView.setDynamicIntensity(lvl)
-                toast("Odak ışığı: ${lvl.title}")
+        val mediaTrackerActive = MediaSessionTrackerService.isRunning || MediaSessionTrackerService.isListenerEnabled(this)
+        addControlRow(
+            label = "İzleme İzleyici",
+            initialValue = if (mediaTrackerActive) "✓ Aktif" else "İzin ›",
+            valueColor = if (mediaTrackerActive) GlassTheme.ACCENT_GREEN else GlassTheme.ACCENT_AMBER
+        ) {
+            if (mediaTrackerActive) {
+                MediaSessionTrackerService.snapshotActiveSessions(this)
+                refreshWatchNextAsync()
+                toast("İzleme geçmişi güncellendi")
+            } else {
                 closeModal()
-            })
+                openSystemIntent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS", Settings.ACTION_SETTINGS)
+            }
         }
-
-        list.addView(makeSettingsDivider())
-        list.addView(makeSettingsSubheader("Bekleme Modu (Otomatik Saat & Hava Durumu)"))
-        val curAmbient = prefs.getAmbientTimeout()
-        AmbientTimeout.values().forEach { mode ->
-            val sel = mode == curAmbient
-            list.addView(makeModalButton(
-                if (sel) "✓  ${mode.title}" else mode.title,
-                QuickIconView.IconType.CLOCK,
-                if (sel) GlassTheme.ACCENT_GREEN else GlassTheme.accentPrimary(isDark)
-            ) {
-                prefs.saveAmbientTimeout(mode)
-                resetAmbientTimer()
-                toast("Bekleme modu: ${mode.title}")
-                closeModal()
-            })
-        }
-
-        list.addView(makeSettingsDivider())
 
         val hiddenCount = prefs.getHiddenPackages().size
         if (hiddenCount > 0) {
-            list.addView(makeModalButton(
-                "Gizlenen Uygulamaları Göster ($hiddenCount)",
-                QuickIconView.IconType.EYE_OFF,
-                GlassTheme.ACCENT_AMBER
-            ) {
+            addControlRow("Gizli Uygulamalar", "Göster ($hiddenCount)", GlassTheme.ACCENT_TEAL) {
                 prefs.unhideAllPackages()
                 closeModal()
                 reloadAppsAndInputsAsync()
                 toast("Gizlenen tüm uygulamalar geri getirildi")
-            })
-        }
-
-        val uiSoundOn = prefs.isUiSoundEnabled()
-        list.addView(makeModalButton(
-            if (uiSoundOn) "✓  Odak Geçiş Sesi (Açık)" else "Odak Geçiş Sesi (Kapalı)",
-            if (uiSoundOn) QuickIconView.IconType.VOLUME else QuickIconView.IconType.MUTE,
-            if (uiSoundOn) GlassTheme.ACCENT_GREEN else GlassTheme.accentPrimary(isDark)
-        ) {
-            val next = !prefs.isUiSoundEnabled()
-            prefs.saveUiSoundEnabled(next)
-            soundEngine.enabled = next
-            if (next) soundEngine.playSelectClick()
-            closeModal()
-            toast(if (next) "Odak geçiş sesi açıldı" else "Odak geçiş sesi kapatıldı")
-        })
-
-        val globalVolActive = VolumeAccessibilityService.isRunning
-        list.addView(makeModalButton(
-            if (globalVolActive) "✓  Global Ses Çubuğu (Tüm Uygulamalarda Aktif)"
-            else "Global Ses Çubuğu (Tüm Uygulamalar · Aç)",
-            QuickIconView.IconType.VOLUME,
-            if (globalVolActive) GlassTheme.ACCENT_GREEN else GlassTheme.accentPrimary(isDark)
-        ) {
-            closeModal()
-            openSystemIntent(Settings.ACTION_ACCESSIBILITY_SETTINGS, Settings.ACTION_SETTINGS)
-        })
-
-        val mediaTrackerActive = MediaSessionTrackerService.isRunning || MediaSessionTrackerService.isListenerEnabled(this)
-        list.addView(makeModalButton(
-            if (mediaTrackerActive) "✓  İzleme Geçmişi İzleyici (Aktif · Canlı Banner & Süre)"
-            else "İzleme Geçmişi İzleyici (Bugjaeger İzin Gerekli)",
-            QuickIconView.IconType.TV,
-            if (mediaTrackerActive) GlassTheme.ACCENT_GREEN else GlassTheme.ACCENT_AMBER
-        ) {
-            closeModal()
-            if (mediaTrackerActive) {
-                MediaSessionTrackerService.snapshotActiveSessions(this)
-                refreshWatchNextAsync()
-                toast("İzleme geçmişi aktif ve güncellendi")
-            } else {
-                openSystemIntent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS", Settings.ACTION_SETTINGS)
             }
-        })
-
-        if (prefs.getMediaHistory().isNotEmpty()) {
-            list.addView(makeModalButton("İzleme Geçmişini Temizle", QuickIconView.IconType.REFRESH, GlassTheme.ACCENT_AMBER) {
-                prefs.clearMediaHistory()
-                closeModal()
-                refreshWatchNextAsync()
-                toast("İzleme geçmişi temizlendi")
-            })
         }
 
-        list.addView(makeModalButton("Android TV Sistem Ayarları", QuickIconView.IconType.SETTINGS) {
+        addControlRow("Android TV Ayarları", "Aç ›") {
             closeModal()
             openSystemIntent(Settings.ACTION_SETTINGS, Settings.ACTION_SETTINGS)
-        })
+        }
 
-        list.addView(makeModalButton("Varsayılan Ana Ekran Seçimi", QuickIconView.IconType.TV) {
+        addControlRow("Varsayılan Ana Ekran", "Seç ›") {
             closeModal()
             openSystemIntent(Settings.ACTION_HOME_SETTINGS, Settings.ACTION_SETTINGS)
-        })
+        }
 
-        list.addView(makeModalButton("Atakum Hava Durumunu Yenile", QuickIconView.IconType.REFRESH) {
-            closeModal()
-            refreshWeatherAsync(silent = false)
-        })
+        if (prefs.getMediaHistory().isNotEmpty()) {
+            addControlRow("İzleme Geçmişi", "Temizle", GlassTheme.ACCENT_AMBER) {
+                prefs.clearMediaHistory()
+                refreshWatchNextAsync()
+                toast("İzleme geçmişi temizlendi")
+                showSettingsModal(initialFocusIndex = 0)
+            }
+        }
 
-        list.addView(makeModalButton("Favori Sıralamasını Sıfırla", QuickIconView.IconType.STAR, GlassTheme.ACCENT_AMBER) {
+        addControlRow("Favori Sıralaması", "Sıfırla", GlassTheme.ACCENT_AMBER) {
             prefs.resetPins()
             closeModal()
             reloadAppsAndInputsAsync()
             toast("Favoriler varsayılana döndürüldü")
-        })
-
-        list.addView(TextView(this).apply {
-            text = "CamTV v2.6.0 · Urbanist Obsidian · Samsun, Atakum"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            setTextColor(GlassTheme.inkTertiary(isDark))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10f), 0, 0)
-        })
+        }
 
         scroll.addView(list)
-        panel.addView(scroll, LinearLayout.LayoutParams(
+        shell.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(360f)
+            0,
+            1f
         ))
 
-        openModal(panel, ambientNowBtn)
+        // Bottom crisp hint bar
+        shell.addView(TextView(this).apply {
+            text = "▲▼ Gezin  ·  ◀▶ Canlı Değiştir  ·  Geri: Kapat"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f)
+            setTextColor(GlassTheme.inkTertiary(isDark))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8f), 0, 0)
+        })
+
+        drawer.addView(shell, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        val targetFocus = rows.getOrNull(initialFocusIndex.coerceIn(0, (rows.size - 1).coerceAtLeast(0)))
+        openRightDrawerModal(drawer, widthDp = 384f, initialFocus = targetFocus)
     }
 
     // -------------------------------------------------------------------------
