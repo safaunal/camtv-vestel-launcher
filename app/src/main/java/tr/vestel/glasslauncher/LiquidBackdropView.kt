@@ -213,11 +213,11 @@ class LiquidBackdropView(context: Context) : View(context) {
                 vignettePaint.shader = android.graphics.LinearGradient(
                     0f, 0f, 0f, h.toFloat(),
                     if (palette.isDark) {
-                        intArrayOf(0xB8090B10.toInt(), 0x7A090B10.toInt(), 0xE6080A0F.toInt())
+                        intArrayOf(0x85090B10.toInt(), 0x36090B10.toInt(), 0xD6080A0F.toInt())
                     } else {
-                        intArrayOf(0xCCEDF3FA.toInt(), 0x99EDF3FA.toInt(), 0xE8EDF3FA.toInt())
+                        intArrayOf(0x9EEDF3FA.toInt(), 0x56EDF3FA.toInt(), 0xD1EDF3FA.toInt())
                     },
-                    floatArrayOf(0f, 0.42f, 1f),
+                    floatArrayOf(0f, 0.44f, 1f),
                     Shader.TileMode.CLAMP
                 )
             }
