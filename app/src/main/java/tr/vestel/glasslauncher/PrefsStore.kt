@@ -23,6 +23,7 @@ class PrefsStore(context: Context) {
         private const val KEY_BACKDROP_CAPTION = "backdrop_caption"
         private const val KEY_RECENT_LIST = "recent_packages_csv"
         private const val KEY_WEATHER_JSON = "weather_cache_json"
+        private const val KEY_MEDIA_HISTORY_JSON = "media_session_history_json"
     }
 
     // --- Recent apps ---
@@ -257,5 +258,83 @@ class PrefsStore(context: Context) {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    // --- Live MediaSession watch history (v2.5.0) ---
+    @Synchronized
+    fun saveMediaHistoryEntry(entry: MediaSessionHistoryEntry) {
+        try {
+            val current = getMediaHistory().toMutableList()
+            val normTitle = entry.title.trim().lowercase()
+            val existing = current.firstOrNull {
+                it.packageName == entry.packageName && it.title.trim().lowercase() == normTitle
+            }
+            // Preserve previously captured artUri/position if the new event has empty art or 0 position
+            val merged = MediaSessionHistoryEntry(
+                packageName = entry.packageName,
+                title = entry.title.trim(),
+                subtitle = entry.subtitle.ifBlank { existing?.subtitle.orEmpty() },
+                artUri = entry.artUri?.takeIf { it.isNotBlank() } ?: existing?.artUri,
+                mediaUri = entry.mediaUri?.takeIf { it.isNotBlank() } ?: existing?.mediaUri,
+                positionMs = if (entry.positionMs > 0L) entry.positionMs else (existing?.positionMs ?: 0L),
+                durationMs = if (entry.durationMs > 0L) entry.durationMs else (existing?.durationMs ?: 0L),
+                updatedAtMs = entry.updatedAtMs
+            )
+
+            current.removeAll {
+                it.packageName == merged.packageName && it.title.trim().lowercase() == normTitle
+            }
+            current.add(0, merged)
+
+            val arr = JSONArray()
+            for (item in current.take(12)) {
+                arr.put(JSONObject().apply {
+                    put("pkg", item.packageName)
+                    put("title", item.title)
+                    put("sub", item.subtitle)
+                    put("art", item.artUri ?: "")
+                    put("uri", item.mediaUri ?: "")
+                    put("pos", item.positionMs)
+                    put("dur", item.durationMs)
+                    put("ts", item.updatedAtMs)
+                })
+            }
+            prefs.edit().putString(KEY_MEDIA_HISTORY_JSON, arr.toString()).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun getMediaHistory(): List<MediaSessionHistoryEntry> {
+        return try {
+            val raw = prefs.getString(KEY_MEDIA_HISTORY_JSON, null) ?: return emptyList()
+            if (raw.isBlank()) return emptyList()
+            val arr = JSONArray(raw)
+            val list = ArrayList<MediaSessionHistoryEntry>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val pkg = o.optString("pkg", "")
+                val title = o.optString("title", "")
+                if (pkg.isBlank() || title.isBlank()) continue
+                list.add(
+                    MediaSessionHistoryEntry(
+                        packageName = pkg,
+                        title = title,
+                        subtitle = o.optString("sub", ""),
+                        artUri = o.optString("art", "").takeIf { it.isNotBlank() },
+                        mediaUri = o.optString("uri", "").takeIf { it.isNotBlank() },
+                        positionMs = o.optLong("pos", 0L),
+                        durationMs = o.optLong("dur", 0L),
+                        updatedAtMs = o.optLong("ts", 0L)
+                    )
+                )
+            }
+            list
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun clearMediaHistory() {
+        prefs.edit().remove(KEY_MEDIA_HISTORY_JSON).apply()
     }
 }

@@ -23,7 +23,19 @@ data class WatchNextItem(
     val intentUri: String?,
     val progressPct: Int,
     val accentColor: Int,
-    val isRealWatchNext: Boolean
+    val isRealWatchNext: Boolean,
+    val timeBadge: String? = null
+)
+
+data class MediaSessionHistoryEntry(
+    val packageName: String,
+    val title: String,
+    val subtitle: String,
+    val artUri: String?,
+    val mediaUri: String?,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAtMs: Long
 )
 
 enum class TvInputKind {

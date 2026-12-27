@@ -259,6 +259,7 @@ class MainActivity : Activity() {
             applyImmersiveUi()
             backdropView.setPalette(prefs.getPalette())
             backdropView.startAmbientAnimation()
+            MediaSessionTrackerService.snapshotActiveSessions(this)
             refreshWatchNextAsync()
         }
         updateClockAndStatus()
@@ -1198,12 +1199,12 @@ class MainActivity : Activity() {
             isFocusable = true
             isClickable = true
             clipChildren = true
-            layoutParams = LinearLayout.LayoutParams(dp(220f), dp(128f)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(236f), dp(134f)).apply {
                 rightMargin = dp(14f)
             }
         }
 
-        // Optional 16:9 Watch Next poster artwork (async loaded) + dark cinema scrim
+        // Optional 16:9 Watch Next / MediaSession poster artwork (async loaded) + dark cinema scrim
         if (!item.posterUri.isNullOrBlank()) {
             val posterWrap = FrameLayout(this).apply {
                 outlineProvider = roundedOutline(dpF(15f))
@@ -1219,7 +1220,7 @@ class MainActivity : Activity() {
             posterWrap.addView(View(this).apply {
                 background = GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(0x26080A10, 0xE6080A10.toInt())
+                    intArrayOf(0x30080A10, 0xEE080A10.toInt())
                 )
             }, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1241,10 +1242,10 @@ class MainActivity : Activity() {
 
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+            setPadding(dp(15f), dp(13f), dp(15f), dp(13f))
         }
 
-        // Top badge row: app pill (or app icon + pill for hybrid cards)
+        // Top badge row: app pill on left + exact timestamp pill (e.g. 42:15 / 1:54:00) on right
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1260,24 +1261,40 @@ class MainActivity : Activity() {
         }
         topRow.addView(TextView(this).apply {
             text = item.appLabel
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setTextColor(0xE6FFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f)
+            setTextColor(0xEBFFFFFF.toInt())
             typeface = fontSemiBold
             includeFontPadding = false
             setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
             background = GradientDrawable().apply {
                 cornerRadius = dpF(10f)
-                setColor(0xAA0A0D14.toInt())
+                setColor(0xB80A0D14.toInt())
                 setStroke(dp(1f), 0x2EFFFFFF)
             }
         })
+        topRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        if (!item.timeBadge.isNullOrBlank()) {
+            topRow.addView(TextView(this).apply {
+                text = item.timeBadge
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                setTextColor(0xF5F2F5FA.toInt())
+                typeface = fontSemiBold
+                includeFontPadding = false
+                setPadding(dp(7f), dp(3f), dp(7f), dp(3f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dpF(10f)
+                    setColor(0xC814171F.toInt())
+                    setStroke(dp(1f), 0x38FFFFFF)
+                }
+            })
+        }
         inner.addView(topRow)
 
         inner.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         inner.addView(TextView(this).apply {
             text = item.title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.8f)
             setTextColor(GlassTheme.inkPrimary(isDark))
             typeface = fontSemiBold
             includeFontPadding = false
@@ -1287,7 +1304,7 @@ class MainActivity : Activity() {
 
         inner.addView(TextView(this).apply {
             text = item.subtitle
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f)
             setTextColor(GlassTheme.inkSecondary(isDark))
             typeface = fontRegular
             includeFontPadding = false
@@ -1296,20 +1313,20 @@ class MainActivity : Activity() {
             setPadding(0, dp(2f), 0, 0)
         })
 
-        // Thin luminous progress bar when playback progress is known
+        // Thin luminous platinum progress bar when playback progress is known
         if (item.progressPct > 0) {
-            val pct = item.progressPct.coerceIn(5, 100) / 100f
+            val pct = item.progressPct.coerceIn(4, 100) / 100f
             val track = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 background = GradientDrawable().apply {
                     cornerRadius = dpF(2f)
-                    setColor(0x38FFFFFF)
+                    setColor(0x3DFFFFFF)
                 }
             }
             track.addView(View(this).apply {
                 background = GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(0xFF5AC8FA.toInt(), 0xFFFFFFFF.toInt())
+                    intArrayOf(0xFFB4BDCB.toInt(), 0xFFFFFFFF.toInt())
                 ).apply { cornerRadius = dpF(2f) }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, pct))
             if (pct < 1f) {
@@ -2854,6 +2871,32 @@ class MainActivity : Activity() {
             openSystemIntent(Settings.ACTION_ACCESSIBILITY_SETTINGS, Settings.ACTION_SETTINGS)
         })
 
+        val mediaTrackerActive = MediaSessionTrackerService.isRunning || MediaSessionTrackerService.isListenerEnabled(this)
+        list.addView(makeModalButton(
+            if (mediaTrackerActive) "✓  İzleme Geçmişi İzleyici (Aktif · Canlı Banner & Süre)"
+            else "İzleme Geçmişi İzleyici (Bugjaeger İzin Gerekli)",
+            QuickIconView.IconType.TV,
+            if (mediaTrackerActive) GlassTheme.ACCENT_GREEN else GlassTheme.ACCENT_AMBER
+        ) {
+            closeModal()
+            if (mediaTrackerActive) {
+                MediaSessionTrackerService.snapshotActiveSessions(this)
+                refreshWatchNextAsync()
+                toast("İzleme geçmişi aktif ve güncellendi")
+            } else {
+                openSystemIntent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS", Settings.ACTION_SETTINGS)
+            }
+        })
+
+        if (prefs.getMediaHistory().isNotEmpty()) {
+            list.addView(makeModalButton("İzleme Geçmişini Temizle", QuickIconView.IconType.REFRESH, GlassTheme.ACCENT_AMBER) {
+                prefs.clearMediaHistory()
+                closeModal()
+                refreshWatchNextAsync()
+                toast("İzleme geçmişi temizlendi")
+            })
+        }
+
         list.addView(makeModalButton("Android TV Sistem Ayarları", QuickIconView.IconType.SETTINGS) {
             closeModal()
             openSystemIntent(Settings.ACTION_SETTINGS, Settings.ACTION_SETTINGS)
@@ -2877,7 +2920,7 @@ class MainActivity : Activity() {
         })
 
         list.addView(TextView(this).apply {
-            text = "CamTV v2.4.1 · Urbanist Obsidian · Samsun, Atakum"
+            text = "CamTV v2.5.0 · Urbanist Obsidian · Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             gravity = Gravity.CENTER
