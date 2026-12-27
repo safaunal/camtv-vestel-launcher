@@ -612,7 +612,7 @@ class MainActivity : Activity() {
             )
         )
 
-        // Layer 4: Right-Edge Vertical 60fps Liquid Glass Volume HUD (78x316dp V1 Slim)
+        // Layer 4: Right-Edge Vertical 60fps Anthracite Grain Volume HUD (78x376dp Tall Slim)
         volumeHudView = VolumeHudView(this).apply {
             applyTheme(isDark)
         }
@@ -620,7 +620,7 @@ class MainActivity : Activity() {
             volumeHudView,
             FrameLayout.LayoutParams(
                 dp(78f),
-                dp(316f),
+                dp(376f),
                 Gravity.END or Gravity.CENTER_VERTICAL
             ).apply {
                 rightMargin = dp(8f)
@@ -2877,7 +2877,7 @@ class MainActivity : Activity() {
         })
 
         list.addView(TextView(this).apply {
-            text = "CamTV v2.4.0 · Urbanist Obsidian · Samsun, Atakum"
+            text = "CamTV v2.4.1 · Urbanist Obsidian · Samsun, Atakum"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(GlassTheme.inkTertiary(isDark))
             gravity = Gravity.CENTER

@@ -140,7 +140,7 @@ class VolumeAccessibilityService : AccessibilityService() {
             }
             val lp = WindowManager.LayoutParams(
                 GlassTheme.dpInt(this, 78f),
-                GlassTheme.dpInt(this, 316f),
+                GlassTheme.dpInt(this, 376f),
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
