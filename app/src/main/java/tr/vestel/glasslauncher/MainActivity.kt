@@ -2120,13 +2120,13 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
-        val focusRim = addFocusRimOverlay(card, dpF(18f))
+        val kineticLight = addKineticLightOverlay(card, dpF(18f), item.accentColor)
 
         card.setOnFocusChangeListener { v, hasFocus ->
             glass.setFocusedState(false)
-            focusRim.animate().alpha(if (hasFocus) 1f else 0f).setDuration(130L).start()
-            v.elevation = dpF(if (hasFocus) 16f else 2f)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.09f, liftDp = 5f)
+            kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
+            v.elevation = dpF(if (hasFocus) 18f else 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.09f, liftDp = 6f)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
                 if (index == 0) watchNextScrollView?.smoothScrollTo(0, 0)
@@ -2209,26 +2209,79 @@ class MainActivity : Activity() {
         )
     }
 
-    /** OHALOS v3.4 — High-contrast 2.4dp warm-ivory focus rim overlay so focused card is unmistakable from 3 meters. */
-    private fun addFocusRimOverlay(card: FrameLayout, radiusPx: Float): View {
-        val rim = View(this).apply {
-            background = GradientDrawable().apply {
-                cornerRadius = radiusPx
-                setColor(if (isDark) 0x16F4F1EA else 0x120A84FF)
-                setStroke(dp(2.4f), if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+    /** OHALOS v3.4.1 — Zero-border F3 Kinetic Light overlay: inner brand atmospheric bloom + razor-thin top specular filament. */
+    private fun addKineticLightOverlay(card: FrameLayout, radiusPx: Float, accentColor: Int): View {
+        val overlay = object : View(this@MainActivity) {
+            private val bloomPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            private val sheenPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            private val filamentPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            private val clipPath = android.graphics.Path()
+            private val rectF = android.graphics.RectF()
+            private var lastW = 0f
+            private var lastH = 0f
+
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                val w = width.toFloat()
+                val h = height.toFloat()
+                if (w <= 0f || h <= 0f) return
+                rectF.set(0f, 0f, w, h)
+                if (w != lastW || h != lastH) {
+                    lastW = w
+                    lastH = h
+                    // Soft radial brand atmospheric bloom inside the glass
+                    bloomPaint.shader = android.graphics.RadialGradient(
+                        w * 0.82f, h * 0.22f, kotlin.math.max(w, h) * 0.92f,
+                        GlassTheme.withAlpha(accentColor, if (isDark) 0.34f else 0.20f),
+                        0x00000000,
+                        android.graphics.Shader.TileMode.CLAMP
+                    )
+                    // Subtle overhead studio light wash (top-to-bottom)
+                    sheenPaint.shader = android.graphics.LinearGradient(
+                        0f, 0f, 0f, h,
+                        intArrayOf(
+                            if (isDark) 0x26F4F1EA else 0x28FFFFFF,
+                            if (isDark) 0x0AF4F1EA else 0x0AFFFFFF,
+                            0x00000000
+                        ),
+                        floatArrayOf(0f, 0.42f, 1f),
+                        android.graphics.Shader.TileMode.CLAMP
+                    )
+                    // Razor-thin top-edge specular light filament (not a box border!)
+                    val inset = dpF(16f).coerceAtMost(w * 0.22f)
+                    filamentPaint.shader = android.graphics.LinearGradient(
+                        inset, 0f, w - inset, 0f,
+                        intArrayOf(
+                            0x00F4F1EA,
+                            if (isDark) 0xD8F4F1EA.toInt() else GlassTheme.ACCENT_AZURE,
+                            0x00F4F1EA
+                        ),
+                        floatArrayOf(0f, 0.5f, 1f),
+                        android.graphics.Shader.TileMode.CLAMP
+                    )
+                }
+                val saved = canvas.save()
+                clipPath.reset()
+                clipPath.addRoundRect(rectF, radiusPx, radiusPx, android.graphics.Path.Direction.CW)
+                canvas.clipPath(clipPath)
+                canvas.drawRect(rectF, bloomPaint)
+                canvas.drawRect(rectF, sheenPaint)
+                val inset = dpF(16f).coerceAtMost(w * 0.22f)
+                canvas.drawRect(inset, 0f, w - inset, dpF(2f), filamentPaint)
+                canvas.restoreToCount(saved)
             }
+        }.apply {
             alpha = 0f
             isClickable = false
             isFocusable = false
         }
         card.addView(
-            rim,
+            overlay,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
-        return rim
+        return overlay
     }
 
     /** BeoCinema v3.0 Depth-of-Field — unfocused sibling cards dim to 50% so focused card commands the stage. */
@@ -2312,10 +2365,15 @@ class MainActivity : Activity() {
 
     private fun buildObsidianAppTile(app: AppItem, index: Int): View {
         val minimalMode = prefs.getCardStyleMode() == CardStyleMode.MINIMAL_ANTHRACITE
-        val radius = dpF(12f)
+        val radius = dpF(16f)
         val isReorderActive = reorderingKind == ReorderKind.PINNED_APP && reorderingPkg != null
         val isMovingThis = isReorderActive && reorderingPkg == app.packageName
         val totalPins = pinnedApps.size
+
+        val collapsedW = dp(98f)
+        val expandedW = dp(224f)
+        val reorderW = dp(164f)
+        val initialW = if (isReorderActive) reorderW else collapsedW
 
         val glass = makeGlass(
             cornerRadiusPx = radius,
@@ -2336,8 +2394,8 @@ class MainActivity : Activity() {
         ).apply {
             cornerRadius = radius
             setStroke(
-                dp(if (isMovingThis) 1.9f else 1f),
-                if (isMovingThis) 0xFFF4F1EA.toInt() else (if (isDark) 0x1AF4F1EA else 0x26101D2E)
+                dp(if (isMovingThis) 1.6f else 1f),
+                if (isMovingThis) 0xB8F4F1EA.toInt() else (if (isDark) 0x16F4F1EA else 0x22101D2E)
             )
         }
 
@@ -2348,7 +2406,7 @@ class MainActivity : Activity() {
             isClickable = true
             isLongClickable = true
             clipChildren = true
-            layoutParams = LinearLayout.LayoutParams(dp(172f), dp(110f)).apply {
+            layoutParams = LinearLayout.LayoutParams(initialW, dp(104f)).apply {
                 rightMargin = dp(14f)
             }
             if (isMovingThis) {
@@ -2362,6 +2420,9 @@ class MainActivity : Activity() {
                 scaleX = 0.96f
                 scaleY = 0.96f
                 alpha = 0.58f
+            } else {
+                scaleX = 0.96f
+                scaleY = 0.96f
             }
         }
 
@@ -2385,8 +2446,8 @@ class MainActivity : Activity() {
                     canvas.clipPath(cPath)
                     canvas.drawRect(rF, gPaint)
                     washPaint.shader = android.graphics.RadialGradient(
-                        w * 0.5f, h * 1.08f, w * 0.72f,
-                        GlassTheme.withAlpha(app.accentColor, if (isDark) 0.30f else 0.16f),
+                        w * 0.5f, h * 1.08f, kotlin.math.max(w, h) * 0.72f,
+                        GlassTheme.withAlpha(app.accentColor, if (isDark) 0.24f else 0.14f),
                         0x00000000,
                         android.graphics.Shader.TileMode.CLAMP
                     )
@@ -2399,51 +2460,53 @@ class MainActivity : Activity() {
             ))
         }
 
+        val kineticLight = addKineticLightOverlay(card, radius, app.accentColor)
+
         val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = if (minimalMode) Gravity.CENTER else Gravity.TOP
-            setPadding(dp(16f), dp(14f), dp(16f), dp(13f))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(if (isReorderActive) 16f else 26f), 0, dp(16f), 0)
         }
 
         val iconImg = ImageView(this).apply {
             if (app.icon != null) setImageDrawable(app.icon)
             else if (app.banner != null) setImageDrawable(app.banner)
             scaleType = ImageView.ScaleType.CENTER_CROP
-            outlineProvider = roundedOutline(dpF(if (minimalMode) 11f else 10f))
+            outlineProvider = roundedOutline(dpF(12f))
             clipToOutline = true
         }
-        val iconSize = if (minimalMode) dp(42f) else dp(36f)
-        content.addView(iconImg, LinearLayout.LayoutParams(iconSize, iconSize).apply {
-            if (minimalMode) bottomMargin = dp(8f)
-        })
+        val iconSize = dp(46f)
+        content.addView(iconImg, LinearLayout.LayoutParams(iconSize, iconSize))
 
-        if (!minimalMode) {
-            content.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            alpha = if (isReorderActive) 1f else 0f
+            translationX = if (isReorderActive) 0f else dpF(10f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = dp(14f)
+            }
         }
-
-        content.addView(TextView(this).apply {
+        textCol.addView(TextView(this).apply {
             text = app.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (minimalMode) 13f else 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTextColor(bonePrimary())
             typeface = fontSemiBold
             includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            if (minimalMode) gravity = Gravity.CENTER_HORIZONTAL
         })
-
-        if (!minimalMode) {
-            content.addView(TextView(this).apply {
-                text = shortTagForApp(app)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                setTextColor(boneTertiary())
-                typeface = fontRegular
-                includeFontPadding = false
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(0, dp(3f), 0, 0)
-            })
-        }
+        textCol.addView(TextView(this).apply {
+            text = shortTagForApp(app)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(boneTertiary())
+            typeface = fontRegular
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(3f), 0, 0)
+        })
+        content.addView(textCol)
 
         card.addView(content, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2456,26 +2519,57 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
-        val focusRim = addFocusRimOverlay(card, radius)
-
         if (isMovingThis) {
             addMoveChevrons(card, showLeft = index > 0, showRight = index < totalPins - 1)
         }
 
+        var widthAnim: android.animation.ValueAnimator? = null
+        val morphInterp = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
+
         card.setOnFocusChangeListener { v, hasFocus ->
             if (isReorderActive) return@setOnFocusChangeListener
-            if (minimalMode) {
-                minimalBg.setStroke(
-                    dp(if (hasFocus) 2.2f else 1f),
-                    if (hasFocus) (if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
-                    else (if (isDark) 0x1AF4F1EA else 0x26101D2E)
-                )
-            } else {
-                glass.setFocusedState(false)
+            glass.setFocusedState(false)
+
+            // F3 Kinetic Morphing: smoothly expand icon monolith (98dp) -> full editorial card (224dp)
+            widthAnim?.cancel()
+            val lp = v.layoutParams
+            val targetW = if (hasFocus) expandedW else collapsedW
+            if (lp.width != targetW) {
+                widthAnim = android.animation.ValueAnimator.ofInt(lp.width, targetW).apply {
+                    duration = 220L
+                    interpolator = morphInterp
+                    addUpdateListener { anim ->
+                        lp.width = anim.animatedValue as Int
+                        v.layoutParams = lp
+                    }
+                    start()
+                }
             }
-            focusRim.animate().alpha(if (hasFocus) 1f else 0f).setDuration(130L).start()
-            v.elevation = dpF(if (hasFocus) 18f else 2f)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.12f, liftDp = 6f)
+
+            textCol.animate().cancel()
+            textCol.animate()
+                .alpha(if (hasFocus) 1f else 0f)
+                .translationX(if (hasFocus) 0f else dpF(10f))
+                .setDuration(if (hasFocus) 200L else 130L)
+                .setInterpolator(morphInterp)
+                .start()
+
+            kineticLight.animate().cancel()
+            kineticLight.animate()
+                .alpha(if (hasFocus) 1f else 0f)
+                .setDuration(180L)
+                .start()
+
+            v.elevation = dpF(if (hasFocus) 20f else 2f)
+            v.animate().cancel()
+            v.animate()
+                .translationY(if (hasFocus) -dpF(7f) else 0f)
+                .scaleX(if (hasFocus) 1.03f else 0.96f)
+                .scaleY(if (hasFocus) 1.03f else 0.96f)
+                .setDuration(220L)
+                .setInterpolator(morphInterp)
+                .start()
+
             if (hasFocus) {
                 elasticFocusOverlay.hide()
                 if (index == 0) {
@@ -2882,7 +2976,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
-        val focusRim = addFocusRimOverlay(card, dpF(14f))
+        val kineticLight = addKineticLightOverlay(card, dpF(14f), 0xFFF4F1EA.toInt())
 
         if (isMovingThis) {
             addMoveChevrons(card, showLeft = inputIdx > 0, showRight = inputIdx in 0 until tvInputs.size - 1)
@@ -2890,14 +2984,9 @@ class MainActivity : Activity() {
 
         card.setOnFocusChangeListener { v, hasFocus ->
             if (isReorderActive) return@setOnFocusChangeListener
-            cardBg.setStroke(
-                dp(if (hasFocus) 2.2f else 1f),
-                if (hasFocus) (if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
-                else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
-            )
-            focusRim.animate().alpha(if (hasFocus) 1f else 0f).setDuration(130L).start()
-            v.elevation = dpF(if (hasFocus) 16f else 2f)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.08f, liftDp = 5f)
+            kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
+            v.elevation = dpF(if (hasFocus) 18f else 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.08f, liftDp = 6f)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
             }
@@ -3211,7 +3300,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
-        val focusRim = addFocusRimOverlay(card, radius)
+        val kineticLight = addKineticLightOverlay(card, radius, app.accentColor)
 
         if (isMoving) {
             addMoveChevrons(card, showLeft = gridIdx > 0, showRight = gridIdx in 0 until allOrdered.size - 1)
@@ -3219,14 +3308,9 @@ class MainActivity : Activity() {
 
         card.setOnFocusChangeListener { v, hasFocus ->
             if (isReorderActive) return@setOnFocusChangeListener
-            bg.setStroke(
-                dp(if (hasFocus) 2.2f else 1f),
-                if (hasFocus) (if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
-                else (if (isDark) 0x1AF4F1EA else 0x26101D2E)
-            )
-            focusRim.animate().alpha(if (hasFocus) 1f else 0f).setDuration(130L).start()
-            v.elevation = dpF(if (hasFocus) 16f else 2f)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.11f, liftDp = 5f)
+            kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
+            v.elevation = dpF(if (hasFocus) 18f else 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.11f, liftDp = 6f)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
                 backdropView.setFocusAmbientColor(app.accentColor, 0.75f)
@@ -5361,18 +5445,12 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
-        val focusRim = addFocusRimOverlay(card, radius)
+        val kineticLight = addKineticLightOverlay(card, radius, 0xFFF4F1EA.toInt())
 
         card.setOnFocusChangeListener { v, hasFocus ->
-            cardBg.setStroke(
-                dp(if (hasFocus) 2.2f else if (hasAlert) 1.35f else 1f),
-                if (hasFocus) 0xFFF4F1EA.toInt()
-                else if (hasAlert) 0x8AF4F1EA.toInt()
-                else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
-            )
-            focusRim.animate().alpha(if (hasFocus) 1f else 0f).setDuration(130L).start()
-            v.elevation = dpF(if (hasFocus) 16f else 2f)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.09f, liftDp = 5f)
+            kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
+            v.elevation = dpF(if (hasFocus) 18f else 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.09f, liftDp = 6f)
             if (hasFocus) elasticFocusOverlay.hide()
         }
         if (isLeftEdge) {
