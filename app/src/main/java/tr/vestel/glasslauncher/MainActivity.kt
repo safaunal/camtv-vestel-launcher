@@ -537,7 +537,9 @@ class MainActivity : Activity() {
         root: View,
         prefix: String,
         movingTag: String?,
-        before: Map<String, Pair<Int, Int>>
+        before: Map<String, Pair<Int, Int>>,
+        floatDp: Float = 10f,
+        movingScale: Float = 1.07f
     ) {
         if (before.isEmpty()) return
         val listener = object : View.OnLayoutChangeListener {
@@ -550,7 +552,7 @@ class MainActivity : Activity() {
                 val cards = mutableListOf<View>()
                 collectTaggedCards(root, prefix, cards)
                 val interp = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
-                val floatY = -dpF(12f)
+                val floatY = -dpF(floatDp)
                 for (c in cards) {
                     val t = c.tag as? String ?: continue
                     val prev = before[t] ?: continue
@@ -563,14 +565,14 @@ class MainActivity : Activity() {
                         c.animate().cancel()
                         c.translationX = dx
                         c.translationY = dy + floatY
-                        c.scaleX = 1.08f
-                        c.scaleY = 1.08f
+                        c.scaleX = movingScale
+                        c.scaleY = movingScale
                         c.animate()
                             .translationX(0f)
                             .translationY(floatY)
-                            .scaleX(1.08f)
-                            .scaleY(1.08f)
-                            .setDuration(260L)
+                            .scaleX(movingScale)
+                            .scaleY(movingScale)
+                            .setDuration(240L)
                             .setInterpolator(interp)
                             .start()
                     } else if (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f) {
@@ -580,7 +582,7 @@ class MainActivity : Activity() {
                         c.animate()
                             .translationX(0f)
                             .translationY(0f)
-                            .setDuration(260L)
+                            .setDuration(240L)
                             .setInterpolator(interp)
                             .start()
                     }
@@ -628,7 +630,7 @@ class MainActivity : Activity() {
                 pinnedApps = mutable
                 prefs.savePinnedPackages(mutable.map { it.packageName })
                 renderObsidianTiles()
-                if (row != null) animateReorderFlip(row, "pin_", "pin_$key", before)
+                if (row != null) animateReorderFlip(row, "pin_", "pin_$key", before, floatDp = 10f, movingScale = 1.07f)
                 focusTileByPackage(key)
             }
             ReorderKind.INPUT -> {
@@ -637,13 +639,15 @@ class MainActivity : Activity() {
                 if (idx < 0) return
                 val targetIdx = (idx + delta).coerceIn(0, mutable.size - 1)
                 if (targetIdx == idx) return
-                val before = captureCardPositions(tabContentHost, "input_")
+                val oldContent = tabContentHost.getChildAt(0) ?: tabContentHost
+                val before = captureCardPositions(oldContent, "input_")
                 val item = mutable.removeAt(idx)
                 mutable.add(targetIdx, item)
                 tvInputs = mutable
                 prefs.saveInputOrder(mutable.map { it.id })
                 renderActiveTab(focusContent = false)
-                animateReorderFlip(tabContentHost, "input_", "input_$key", before)
+                val newContent = tabContentHost.getChildAt(0) ?: tabContentHost
+                animateReorderFlip(newContent, "input_", "input_$key", before, floatDp = 3f, movingScale = 1.04f)
                 focusViewByTag(tabContentHost, "input_$key")
             }
             ReorderKind.GRID_APP -> {
@@ -652,12 +656,14 @@ class MainActivity : Activity() {
                 if (idx < 0) return
                 val targetIdx = (idx + delta).coerceIn(0, all.size - 1)
                 if (targetIdx == idx) return
-                val before = captureCardPositions(tabContentHost, "grid_")
+                val oldContent = tabContentHost.getChildAt(0) ?: tabContentHost
+                val before = captureCardPositions(oldContent, "grid_")
                 val item = all.removeAt(idx)
                 all.add(targetIdx, item)
                 prefs.saveAppGridOrder(all.map { it.packageName })
                 renderActiveTab(focusContent = false)
-                animateReorderFlip(tabContentHost, "grid_", "grid_$key", before)
+                val newContent = tabContentHost.getChildAt(0) ?: tabContentHost
+                animateReorderFlip(newContent, "grid_", "grid_$key", before, floatDp = 3f, movingScale = 1.04f)
                 focusViewByTag(tabContentHost, "grid_$key")
             }
         }
@@ -2304,9 +2310,9 @@ class MainActivity : Activity() {
                 rightMargin = dp(14f)
             }
             if (isMovingThis) {
-                translationY = -dpF(12f)
-                scaleX = 1.08f
-                scaleY = 1.08f
+                translationY = -dpF(10f)
+                scaleX = 1.07f
+                scaleY = 1.07f
                 elevation = dpF(20f)
                 translationZ = dpF(14f)
                 alpha = 1f
@@ -2767,16 +2773,14 @@ class MainActivity : Activity() {
                 }
             }
             if (isMovingThis) {
-                translationY = -dpF(12f)
-                scaleX = 1.07f
-                scaleY = 1.07f
-                elevation = dpF(20f)
-                translationZ = dpF(14f)
+                translationY = -dpF(3f)
+                scaleX = 1.04f
+                scaleY = 1.04f
+                elevation = dpF(16f)
+                translationZ = dpF(10f)
                 alpha = 1f
             } else if (isReorderActive) {
-                scaleX = 0.96f
-                scaleY = 0.96f
-                alpha = 0.58f
+                alpha = 0.55f
             }
         }
 
@@ -3056,7 +3060,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(6f), dp(8f), dp(6f), dp(20f))
+            setPadding(dp(6f), dp(12f), dp(6f), dp(24f))
         }
 
         val cols = 5
@@ -3120,16 +3124,14 @@ class MainActivity : Activity() {
                 rightMargin = dp(6f)
             }
             if (isMoving) {
-                translationY = -dpF(12f)
-                scaleX = 1.08f
-                scaleY = 1.08f
-                elevation = dpF(20f)
-                translationZ = dpF(14f)
+                translationY = -dpF(3f)
+                scaleX = 1.04f
+                scaleY = 1.04f
+                elevation = dpF(16f)
+                translationZ = dpF(10f)
                 alpha = 1f
             } else if (isReorderActive) {
-                scaleX = 0.96f
-                scaleY = 0.96f
-                alpha = 0.58f
+                alpha = 0.55f
             }
         }
         val col = LinearLayout(this).apply {
