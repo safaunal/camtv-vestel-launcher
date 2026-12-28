@@ -4625,15 +4625,19 @@ class MainActivity : Activity() {
                 val file = updateManager.downloadApkBlocking(info.apkUrl) { pct ->
                     mainHandler.post { statusTv.text = "İndiriliyor... %$pct" }
                 }
+                val launched = if (file != null) {
+                    mainHandler.post { statusTv.text = "Kurulum hazırlanıyor..." }
+                    updateManager.launchInstaller()
+                } else {
+                    false
+                }
                 mainHandler.post {
                     downloading = false
-                    if (file != null) {
-                        statusTv.text = "Kurulum ekranı açılıyor..."
+                    if (file != null && launched) {
                         closeModal()
-                        if (!updateManager.launchInstaller()) {
-                            toast("Kurulum başlatılamadı; Yükleme İzni Ayarları'nı kontrol et")
-                            updateManager.openInstallPermissionSettings()
-                        }
+                    } else if (file != null) {
+                        statusTv.text = "Kurulum başlatılamadı"
+                        toast("Kurulum başlatılamadı; Yükleme İzni Ayarları'nı kontrol et")
                     } else {
                         statusTv.text = "İndirme başarısız, tekrar dene"
                         toast("APK indirilemedi")

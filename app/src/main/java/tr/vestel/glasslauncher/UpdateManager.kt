@@ -163,24 +163,50 @@ class UpdateManager(private val context: Context) {
         }
     }
 
-    @Suppress("DEPRECATION")
     fun launchInstaller(): Boolean {
         val apkFile = File(context.cacheDir, ApkFileProvider.UPDATE_FILENAME)
-        if (!apkFile.exists()) return false
-        val uri = ApkFileProvider.getUpdateUri()
+        if (!apkFile.exists() || apkFile.length() < 100_000L) return false
+
+        // Primary: Official Android 10/11 PackageInstaller.Session API (no ContentProvider/URI blocks!)
         try {
-            val installIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
-                data = uri
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-                putExtra(Intent.EXTRA_RETURN_RESULT, false)
+            val installer = context.packageManager.packageInstaller
+            val params = android.content.pm.PackageInstaller.SessionParams(
+                android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL
+            ).apply {
+                setAppPackageName(context.packageName)
+                setSize(apkFile.length())
             }
-            context.startActivity(installIntent)
+            val sessionId = installer.createSession(params)
+            installer.openSession(sessionId).use { session ->
+                session.openWrite("camtv_update.apk", 0L, apkFile.length()).use { out ->
+                    apkFile.inputStream().use { input ->
+                        input.copyTo(out, 16384)
+                    }
+                    session.fsync(out)
+                }
+                val callbackIntent = Intent(context, InstallResultReceiver::class.java).apply {
+                    action = "tr.vestel.glasslauncher.ACTION_INSTALL_RESULT"
+                }
+                val flags = if (Build.VERSION.SDK_INT >= 31) {
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE
+                } else {
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                }
+                val pending = android.app.PendingIntent.getBroadcast(
+                    context,
+                    sessionId,
+                    callbackIntent,
+                    flags
+                )
+                session.commit(pending.intentSender)
+            }
             return true
         } catch (_: Throwable) {
         }
+
+        // Fallback: Clean ACTION_VIEW without system-only extras
         return try {
+            val uri = ApkFileProvider.getUpdateUri()
             val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

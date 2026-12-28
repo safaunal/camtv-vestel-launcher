@@ -12,7 +12,7 @@
 
 ## En Güncel Sürümü İndir
 
-- **Doğrudan APK İndir:** **[CamTV-Vestel-Glass-v3.2.3.apk](https://raw.githubusercontent.com/safaunal/camtv-vestel-launcher/v1.5/releases/CamTV-Vestel-Glass-v3.2.3.apk)**
+- **Doğrudan APK İndir:** **[CamTV-Vestel-Glass-v3.2.4.apk](https://raw.githubusercontent.com/safaunal/camtv-vestel-launcher/v1.5/releases/CamTV-Vestel-Glass-v3.2.4.apk)**
 - **Tüm Sürümler:** [GitHub Releases](https://github.com/safaunal/camtv-vestel-launcher/releases)
 
 ---
@@ -35,18 +35,18 @@ iPhone kullanıcılarının önünde **2 kolay seçenek** vardır:
 ### Seçenek A — `atvTools` ile Tek Tıkla Kurulum *(En Kolay ve En Tam Yöntem)*
 > *Not: `atvTools` App Store'da küçük bir ücretle (~35 TL) satılan, Türkçe destekli bir yardımcı araçtır. Hem APK kurar hem de TV'yi hızlandırma komutlarını iPhone'dan çalıştırmanıza izin verir.*
 
-1. iPhone'unuzda Safari'den yukarıdaki **[CamTV-Vestel-Glass-v3.2.3.apk](https://raw.githubusercontent.com/safaunal/camtv-vestel-launcher/v1.5/releases/CamTV-Vestel-Glass-v3.2.3.apk)** linkine dokunup **İndir** deyin. *(Dosya, iPhone'daki **Dosyalar → İndirilenler** klasörüne kaydolur; iPhone'da açmaya çalışmayın, bu normaldir.)*
+1. iPhone'unuzda Safari'den yukarıdaki **[CamTV-Vestel-Glass-v3.2.4.apk](https://raw.githubusercontent.com/safaunal/camtv-vestel-launcher/v1.5/releases/CamTV-Vestel-Glass-v3.2.4.apk)** linkine dokunup **İndir** deyin. *(Dosya, iPhone'daki **Dosyalar → İndirilenler** klasörüne kaydolur; iPhone'da açmaya çalışmayın, bu normaldir.)*
 2. App Store'dan **[atvTools](https://apps.apple.com/tr/app/atvtools/id1661419573)** uygulamasını indirin ve açın.
 3. Uygulama aynı Wi-Fi'daki televizyonunuzu otomatik bulacaktır (bulmazsa `+` tuşuna basıp TV'nin IP adresini yazın, örn: `192.168.1.45`).
 4. TV ekranında **"USB hata ayıklamasına izin verilsin mi?"** uyarısı çıkar → **"Bu bilgisayara her zaman izin ver"** kutusunu işaretleyip **İzin Ver** deyin.
-5. iPhone'da `atvTools` içinden **Uygulama Yükle (Install)** butonuna basın → Dosyalar'dan indirdiğiniz `CamTV-Vestel-Glass-v3.2.3.apk` dosyasını seçin.
+5. iPhone'da `atvTools` içinden **Uygulama Yükle (Install)** butonuna basın → Dosyalar'dan indirdiğiniz `CamTV-Vestel-Glass-v3.2.4.apk` dosyasını seçin.
 6. Birkaç saniye içinde CamTV televizyonunuza kurulmuş olur!
 
 ### Seçenek B — Tamamen Ücretsiz Yöntem *(iPhone + TV'de `LocalSend`)*
 Hiç ücret ödemeden kurmak isterseniz:
 1. TV'deki **Google Play Store**'dan ücretsiz **LocalSend** uygulamasını (ve yoksa bir dosya yöneticisi, örn. **FX File Explorer** veya **Cx File Explorer**) indirin.
 2. iPhone'daki **App Store**'dan da ücretsiz **LocalSend** uygulamasını indirin.
-3. iPhone'da Safari'den **[CamTV-Vestel-Glass-v3.2.3.apk](https://raw.githubusercontent.com/safaunal/camtv-vestel-launcher/v1.5/releases/CamTV-Vestel-Glass-v3.2.3.apk)** dosyasını indirin.
+3. iPhone'da Safari'den **[CamTV-Vestel-Glass-v3.2.4.apk](https://raw.githubusercontent.com/safaunal/camtv-vestel-launcher/v1.5/releases/CamTV-Vestel-Glass-v3.2.4.apk)** dosyasını indirin.
 4. Hem TV'de hem iPhone'da **LocalSend**'i açın. iPhone'dan **Gönder → Dosya** deyip indirdiğiniz APK'yı seçin ve listeden televizyonunuza gönderin.
 5. TV ekranında **Kabul Et** deyin. Dosya indikten sonra TV'deki dosya yöneticisinden (İndirilenler klasöründen) APK'ya tıklayıp **Yükle** deyin. *(İlk seferde "Bilinmeyen uygulamalara izin ver" sorarsa onaylayın.)*
 
@@ -56,11 +56,11 @@ Hiç ücret ödemeden kurmak isterseniz:
 
 ## Yöntem 2: Android Telefon ile Kurulum *(Ücretsiz — Bugjaeger)*
 
-1. Telefonunuzdan yukarıdaki **[CamTV-Vestel-Glass-v3.2.3.apk](https://raw.githubusercontent.com/safaunal/camtv-vestel-launcher/v1.5/releases/CamTV-Vestel-Glass-v3.2.3.apk)** dosyasını indirin.
+1. Telefonunuzdan yukarıdaki **[CamTV-Vestel-Glass-v3.2.4.apk](https://raw.githubusercontent.com/safaunal/camtv-vestel-launcher/v1.5/releases/CamTV-Vestel-Glass-v3.2.4.apk)** dosyasını indirin.
 2. Google Play Store'dan ücretsiz **Bugjaeger Mobile ADB** uygulamasını indirin ve açın.
 3. Sağ üstteki **fiş (bağlantı)** simgesine dokunun → TV'nin IP adresini yazın (örn: `192.168.1.45`), Port kısmını `5555` bırakıp **CONNECT** deyin.
 4. TV ekranında çıkan **"Hata ayıklamaya izin ver"** uyarısında *"Her zaman izin ver"* deyip onaylayın.
-5. Bugjaeger'da üst sekmelerden **Packages (Kutu/Uygulamalar)** sekmesine geçin → alttaki **`+`** butonuna basın → **"Select APK file"** deyip indirdiğiniz `CamTV-Vestel-Glass-v3.2.3.apk` dosyasını seçin.
+5. Bugjaeger'da üst sekmelerden **Packages (Kutu/Uygulamalar)** sekmesine geçin → alttaki **`+`** butonuna basın → **"Select APK file"** deyip indirdiğiniz `CamTV-Vestel-Glass-v3.2.4.apk` dosyasını seçin.
 6. Kurulum birkaç saniye içinde tamamlanır!
 
 ---
@@ -71,7 +71,7 @@ Bilgisayarınızda `adb` yüklüyse terminal/komut isteminde şu iki satırı ç
 
 ```bash
 adb connect TV_IP_ADRESINIZ:5555
-adb install -r CamTV-Vestel-Glass-v3.2.3.apk
+adb install -r CamTV-Vestel-Glass-v3.2.4.apk
 ```
 
 ---
