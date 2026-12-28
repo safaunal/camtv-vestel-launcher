@@ -116,6 +116,8 @@ class MainActivity : Activity() {
     private var tilesRow: LinearLayout? = null
     private var watchNextScrollView: HorizontalScrollView? = null
     private var watchNextRow: LinearLayout? = null
+    private var appsScrollView: ScrollView? = null
+    private var appsGridLayout: LinearLayout? = null
     private var watchNextItems: List<WatchNextItem> = emptyList()
 
     // Urbanist + Editorial Serif font family (assets/fonts/Urbanist-*.ttf)
@@ -561,7 +563,10 @@ class MainActivity : Activity() {
                     val dy = (prev.second - curr.second).toFloat()
                     val isMoving = movingTag != null && t == movingTag
                     if (isMoving) {
-                        c.bringToFront()
+                        // Never call bringToFront() inside LinearLayout — it moves the view to the last child index!
+                        // Use elevation + translationZ to float above siblings without scrambling row order.
+                        c.elevation = dpF(20f)
+                        c.translationZ = dpF(14f)
                         c.animate().cancel()
                         c.translationX = dx
                         c.translationY = dy + floatY
@@ -607,7 +612,9 @@ class MainActivity : Activity() {
                 focusViewByTag(tabContentHost, "input_$key")
             }
             ReorderKind.GRID_APP -> {
+                val savedScrollY = appsScrollView?.scrollY ?: 0
                 renderActiveTab(focusContent = false)
+                appsScrollView?.post { appsScrollView?.scrollTo(0, savedScrollY) }
                 focusViewByTag(tabContentHost, "grid_$key")
             }
         }
@@ -656,15 +663,18 @@ class MainActivity : Activity() {
                 if (idx < 0) return
                 val targetIdx = (idx + delta).coerceIn(0, all.size - 1)
                 if (targetIdx == idx) return
-                val oldContent = tabContentHost.getChildAt(0) ?: tabContentHost
-                val before = captureCardPositions(oldContent, "grid_")
+                val savedScrollY = appsScrollView?.scrollY ?: 0
+                val oldGrid: View = appsGridLayout ?: tabContentHost.getChildAt(0) ?: tabContentHost
+                val before = captureCardPositions(oldGrid, "grid_")
                 val item = all.removeAt(idx)
                 all.add(targetIdx, item)
                 prefs.saveAppGridOrder(all.map { it.packageName })
                 renderActiveTab(focusContent = false)
-                val newContent = tabContentHost.getChildAt(0) ?: tabContentHost
-                animateReorderFlip(newContent, "grid_", "grid_$key", before, floatDp = 3f, movingScale = 1.04f)
+                val newGrid: View = appsGridLayout ?: tabContentHost.getChildAt(0) ?: tabContentHost
+                appsScrollView?.scrollTo(0, savedScrollY)
+                animateReorderFlip(newGrid, "grid_", "grid_$key", before, floatDp = 3f, movingScale = 1.04f)
                 focusViewByTag(tabContentHost, "grid_$key")
+                appsScrollView?.post { appsScrollView?.scrollTo(0, savedScrollY) }
             }
         }
     }
@@ -685,7 +695,9 @@ class MainActivity : Activity() {
                 focusViewByTag(tabContentHost, "input_$key")
             }
             ReorderKind.GRID_APP -> {
+                val savedScrollY = appsScrollView?.scrollY ?: 0
                 renderActiveTab(focusContent = false)
+                appsScrollView?.post { appsScrollView?.scrollTo(0, savedScrollY) }
                 focusViewByTag(tabContentHost, "grid_$key")
             }
         }
@@ -991,21 +1003,25 @@ class MainActivity : Activity() {
         }
 
         val leftRail = buildLeftRail().apply {
-            elevation = dpF(18f)
+            elevation = dpF(20f)
             translationZ = dpF(18f)
         }
         rootRow.addView(
             leftRail,
             LinearLayout.LayoutParams(
-                dp(66f),
+                dp(58f),
                 ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            ).apply {
+                leftMargin = dp(14f)
+                topMargin = dp(18f)
+                bottomMargin = dp(18f)
+            }
         )
 
         tabContentHost = FrameLayout(this).apply {
             clipChildren = true
             clipToPadding = false
-            setPadding(dp(36f), dp(24f), dp(36f), dp(20f))
+            setPadding(dp(26f), dp(24f), dp(36f), dp(20f))
         }
         rootRow.addView(
             tabContentHost,
@@ -1333,26 +1349,30 @@ class MainActivity : Activity() {
         return tv
     }
 
-    /** BeoCinema v3.0 — R2 Left Architectural Rail (Left Platinum Light Pillar + Machined Dark Glass Squircle). */
+    /** OHALOS v3.4 — L1 Floating Obsidian Pill Left Rail (Smoked-Glass Capsule + Inverted Ivory Focus Pill). */
     private fun buildLeftRail(): FrameLayout {
+        val capsuleBg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (isDark) {
+                intArrayOf(0xEB1B1E28.toInt(), 0xEE12141C.toInt(), 0xF20C0E14.toInt())
+            } else {
+                intArrayOf(0xF5FFFFFF.toInt(), 0xF0F1F5FB.toInt(), 0xECE7EEF8.toInt())
+            }
+        ).apply {
+            cornerRadius = dpF(29f)
+            setStroke(dp(1f), if (isDark) 0x26F4F1EA else 0x28101D2E)
+        }
+
         val railOuter = FrameLayout(this).apply {
-            setBackgroundColor(if (isDark) 0xEC0B0C0F.toInt() else 0xF0EEF2F8.toInt())
+            background = capsuleBg
             clipChildren = false
             clipToPadding = false
         }
 
-        // Right 1dp hairline divider
-        railOuter.addView(
-            View(this).apply {
-                setBackgroundColor(if (isDark) 0x16F4F1EA else 0x1E101D2E)
-            },
-            FrameLayout.LayoutParams(dp(1f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
-        )
-
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, dp(22f), 0, dp(20f))
+            setPadding(0, dp(16f), 0, dp(16f))
         }
 
         railTabViews.clear()
@@ -1371,35 +1391,26 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     dp(46f)
-                ).apply { bottomMargin = dp(8f) }
+                ).apply { bottomMargin = dp(6f) }
             }
 
-            // R2 Left-edge platinum vertical light pillar (3.5dp x 26dp)
-            val pillar = View(this).apply {
-                background = GradientDrawable().apply {
-                    cornerRadii = floatArrayOf(0f, 0f, dpF(4f), dpF(4f), dpF(4f), dpF(4f), 0f, 0f)
-                    setColor(if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
-                }
-                visibility = View.INVISIBLE
-            }
-            row.addView(
-                pillar,
-                FrameLayout.LayoutParams(dp(3.5f), dp(26f), Gravity.START or Gravity.CENTER_VERTICAL)
-            )
+            // Placeholder pillar (unused in L1 inverted-pill design, kept hidden for struct compatibility)
+            val pillar = View(this).apply { visibility = View.GONE }
+            row.addView(pillar, FrameLayout.LayoutParams(1, 1))
 
-            // Centered machined dark-glass squircle behind icon
+            // Centered pill behind icon (solid warm-ivory when focused, frosted glass when active tab)
             val sqBg = GradientDrawable().apply {
-                cornerRadius = dpF(11f)
+                cornerRadius = dpF(15f)
                 setColor(Color.TRANSPARENT)
             }
             val sq = FrameLayout(this).apply {
                 background = sqBg
             }
             val ic = QuickIconView(this, iconType).apply {
-                setIconColor(if (isDark) 0x58F4F1EA else 0x70101D2E)
+                setIconColor(if (isDark) 0x66F4F1EA else 0x78101D2E)
             }
             sq.addView(ic, FrameLayout.LayoutParams(dp(19f), dp(19f), Gravity.CENTER))
-            row.addView(sq, FrameLayout.LayoutParams(dp(40f), dp(38f), Gravity.CENTER))
+            row.addView(sq, FrameLayout.LayoutParams(dp(42f), dp(40f), Gravity.CENTER))
 
             railAllItems.add(RailItemHolder(tab, row, pillar, sqBg, ic))
             if (tab != null) {
@@ -1407,11 +1418,13 @@ class MainActivity : Activity() {
                 railIconViews[tab] = ic
             }
 
-            row.setOnFocusChangeListener { _, hasFocus ->
+            row.setOnFocusChangeListener { v, hasFocus ->
                 if (hasFocus) {
                     elasticFocusOverlay.hide()
+                    v.animate().scaleX(1.07f).scaleY(1.07f).setDuration(140L).start()
                     updateNavTabVisuals()
                 } else {
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
                     mainHandler.post { updateNavTabVisuals() }
                 }
             }
@@ -1434,9 +1447,15 @@ class MainActivity : Activity() {
         // Top flexible spacer so 4 core tabs sit gracefully centered vertically
         col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
+        // 1. Senin İçin (Home)
         col.addView(makeRailItem(QuickIconView.IconType.HOME, "Senin İçin", HomeTab.FOR_YOU) {
             switchTab(HomeTab.FOR_YOU, focusContent = true)
         })
+        // 2. Girişler (directly under Home)
+        col.addView(makeRailItem(QuickIconView.IconType.HDMI, "Girişler", HomeTab.INPUTS) {
+            switchTab(HomeTab.INPUTS, focusContent = true)
+        })
+        // 3. Dizilerim (with unwatched update badge dot)
         val seriesRow = makeRailItem(QuickIconView.IconType.SERIES, "Dizilerim", HomeTab.SERIES) {
             switchTab(HomeTab.SERIES, focusContent = true)
         }
@@ -1451,14 +1470,12 @@ class MainActivity : Activity() {
         seriesRow.addView(
             dot,
             FrameLayout.LayoutParams(dp(5.5f), dp(5.5f), Gravity.TOP or Gravity.END).apply {
-                topMargin = dp(8f)
-                rightMargin = dp(13f)
+                topMargin = dp(7f)
+                rightMargin = dp(10f)
             }
         )
         col.addView(seriesRow)
-        col.addView(makeRailItem(QuickIconView.IconType.HDMI, "Girişler", HomeTab.INPUTS) {
-            switchTab(HomeTab.INPUTS, focusContent = true)
-        })
+        // 4. Uygulamalar
         col.addView(makeRailItem(QuickIconView.IconType.GRID, "Uygulamalar", HomeTab.APPS) {
             switchTab(HomeTab.APPS, focusContent = true)
         })
@@ -1489,31 +1506,30 @@ class MainActivity : Activity() {
         for (item in railAllItems) {
             val focused = item.row.hasFocus()
             val isSelected = item.tab != null && item.tab == activeTab
+            item.pillar.visibility = View.GONE
             when {
                 focused -> {
-                    item.pillar.visibility = View.VISIBLE
-                    item.sqBg.setColor(if (isDark) 0x3AF4F1EA else 0x260A84FF)
-                    item.sqBg.setStroke(dp(1f), if (isDark) 0x4CF4F1EA else 0x550A84FF)
-                    item.icon.setIconColor(if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                    // L1 Inverted Warm-Ivory Pill — unmistakable focus from 3 meters away
+                    item.sqBg.setColor(if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                    item.sqBg.setStroke(dp(1f), Color.TRANSPARENT)
+                    item.icon.setIconColor(if (isDark) 0xFF101218.toInt() else Color.WHITE)
                 }
                 !anyRailFocused && isSelected -> {
-                    item.pillar.visibility = View.VISIBLE
-                    item.sqBg.setColor(if (isDark) 0x24F4F1EA else 0x180A84FF)
-                    item.sqBg.setStroke(dp(1f), if (isDark) 0x26F4F1EA else 0x220A84FF)
-                    item.icon.setIconColor(bonePrimary())
+                    // Active tab marker while browsing cards: frosted ivory glass pill + crisp rim
+                    item.sqBg.setColor(if (isDark) 0x26F4F1EA else 0x200A84FF)
+                    item.sqBg.setStroke(dp(1.2f), if (isDark) 0x52F4F1EA else 0x440A84FF)
+                    item.icon.setIconColor(if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
                 }
                 anyRailFocused && isSelected -> {
-                    // While browsing other rail items, drop the competing white pillar so focus is crystal clear!
-                    item.pillar.visibility = View.INVISIBLE
-                    item.sqBg.setColor(if (isDark) 0x12F4F1EA else 0x0E0A84FF)
+                    // While browsing other rail items, keep subtle marker so focused pill dominates
+                    item.sqBg.setColor(if (isDark) 0x16F4F1EA else 0x120A84FF)
                     item.sqBg.setStroke(dp(1f), Color.TRANSPARENT)
-                    item.icon.setIconColor(if (isDark) 0x8CF4F1EA.toInt() else 0x99101D2E.toInt())
+                    item.icon.setIconColor(if (isDark) 0x99F4F1EA.toInt() else 0x99101D2E.toInt())
                 }
                 else -> {
-                    item.pillar.visibility = View.INVISIBLE
                     item.sqBg.setColor(Color.TRANSPARENT)
                     item.sqBg.setStroke(dp(1f), Color.TRANSPARENT)
-                    item.icon.setIconColor(if (isDark) 0x58F4F1EA else 0x70101D2E)
+                    item.icon.setIconColor(if (isDark) 0x62F4F1EA else 0x74101D2E)
                 }
             }
         }
@@ -2104,9 +2120,13 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
+        val focusRim = addFocusRimOverlay(card, dpF(18f))
+
         card.setOnFocusChangeListener { v, hasFocus ->
             glass.setFocusedState(false)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.055f, liftDp = 3.5f)
+            focusRim.animate().alpha(if (hasFocus) 1f else 0f).setDuration(130L).start()
+            v.elevation = dpF(if (hasFocus) 16f else 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.09f, liftDp = 5f)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
                 if (index == 0) watchNextScrollView?.smoothScrollTo(0, 0)
@@ -2187,6 +2207,28 @@ class MainActivity : Activity() {
             isPlaying = isPlaying,
             color = if (isPlaying) GlassTheme.ACCENT_GREEN else GlassTheme.inkSecondary(isDark)
         )
+    }
+
+    /** OHALOS v3.4 — High-contrast 2.4dp warm-ivory focus rim overlay so focused card is unmistakable from 3 meters. */
+    private fun addFocusRimOverlay(card: FrameLayout, radiusPx: Float): View {
+        val rim = View(this).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = radiusPx
+                setColor(if (isDark) 0x16F4F1EA else 0x120A84FF)
+                setStroke(dp(2.4f), if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+            }
+            alpha = 0f
+            isClickable = false
+            isFocusable = false
+        }
+        card.addView(
+            rim,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        return rim
     }
 
     /** BeoCinema v3.0 Depth-of-Field — unfocused sibling cards dim to 50% so focused card commands the stage. */
@@ -2414,6 +2456,8 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
+        val focusRim = addFocusRimOverlay(card, radius)
+
         if (isMovingThis) {
             addMoveChevrons(card, showLeft = index > 0, showRight = index < totalPins - 1)
         }
@@ -2422,14 +2466,16 @@ class MainActivity : Activity() {
             if (isReorderActive) return@setOnFocusChangeListener
             if (minimalMode) {
                 minimalBg.setStroke(
-                    dp(if (hasFocus) 1.3f else 1f),
-                    if (hasFocus) (if (isDark) 0x72F4F1EA else GlassTheme.ACCENT_AZURE)
+                    dp(if (hasFocus) 2.2f else 1f),
+                    if (hasFocus) (if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
                     else (if (isDark) 0x1AF4F1EA else 0x26101D2E)
                 )
             } else {
                 glass.setFocusedState(false)
             }
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.07f, liftDp = 4f)
+            focusRim.animate().alpha(if (hasFocus) 1f else 0f).setDuration(130L).start()
+            v.elevation = dpF(if (hasFocus) 18f else 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.12f, liftDp = 6f)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
                 if (index == 0) {
@@ -2836,6 +2882,8 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
+        val focusRim = addFocusRimOverlay(card, dpF(14f))
+
         if (isMovingThis) {
             addMoveChevrons(card, showLeft = inputIdx > 0, showRight = inputIdx in 0 until tvInputs.size - 1)
         }
@@ -2843,11 +2891,13 @@ class MainActivity : Activity() {
         card.setOnFocusChangeListener { v, hasFocus ->
             if (isReorderActive) return@setOnFocusChangeListener
             cardBg.setStroke(
-                dp(if (hasFocus) 1.5f else 1f),
-                if (hasFocus) (if (isDark) 0x80F4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                dp(if (hasFocus) 2.2f else 1f),
+                if (hasFocus) (if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
                 else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
             )
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.045f, liftDp = 3f)
+            focusRim.animate().alpha(if (hasFocus) 1f else 0f).setDuration(130L).start()
+            v.elevation = dpF(if (hasFocus) 16f else 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.08f, liftDp = 5f)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
             }
@@ -3056,12 +3106,14 @@ class MainActivity : Activity() {
             clipChildren = true
             clipToPadding = true
         }
+        appsScrollView = scroll
         val grid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(6f), dp(12f), dp(6f), dp(24f))
+            setPadding(dp(8f), dp(14f), dp(8f), dp(26f))
         }
+        appsGridLayout = grid
 
         val cols = 5
         filtered.chunked(cols).forEach { chunk ->
@@ -3159,6 +3211,8 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
+        val focusRim = addFocusRimOverlay(card, radius)
+
         if (isMoving) {
             addMoveChevrons(card, showLeft = gridIdx > 0, showRight = gridIdx in 0 until allOrdered.size - 1)
         }
@@ -3166,11 +3220,13 @@ class MainActivity : Activity() {
         card.setOnFocusChangeListener { v, hasFocus ->
             if (isReorderActive) return@setOnFocusChangeListener
             bg.setStroke(
-                dp(if (hasFocus) 1.3f else 1f),
-                if (hasFocus) (if (isDark) 0x80F4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                dp(if (hasFocus) 2.2f else 1f),
+                if (hasFocus) (if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
                 else (if (isDark) 0x1AF4F1EA else 0x26101D2E)
             )
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 3.5f)
+            focusRim.animate().alpha(if (hasFocus) 1f else 0f).setDuration(130L).start()
+            v.elevation = dpF(if (hasFocus) 16f else 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.11f, liftDp = 5f)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
                 backdropView.setFocusAmbientColor(app.accentColor, 0.75f)
@@ -5305,14 +5361,18 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
+        val focusRim = addFocusRimOverlay(card, radius)
+
         card.setOnFocusChangeListener { v, hasFocus ->
             cardBg.setStroke(
-                dp(if (hasFocus) 1.7f else if (hasAlert) 1.35f else 1f),
+                dp(if (hasFocus) 2.2f else if (hasAlert) 1.35f else 1f),
                 if (hasFocus) 0xFFF4F1EA.toInt()
                 else if (hasAlert) 0x8AF4F1EA.toInt()
                 else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
             )
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.055f, liftDp = 4f)
+            focusRim.animate().alpha(if (hasFocus) 1f else 0f).setDuration(130L).start()
+            v.elevation = dpF(if (hasFocus) 16f else 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.09f, liftDp = 5f)
             if (hasFocus) elasticFocusOverlay.hide()
         }
         if (isLeftEdge) {
