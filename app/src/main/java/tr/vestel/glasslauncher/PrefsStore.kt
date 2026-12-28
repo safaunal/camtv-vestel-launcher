@@ -399,4 +399,61 @@ class PrefsStore(context: Context) {
             .remove("dismissed_watch_next_ids")
             .apply()
     }
+
+    // --- Custom HDMI input labels (v3.0.0: HDMI 1 defaults to "Digiturk") ---
+    fun getCustomInputLabel(input: TvInputItem): String {
+        val raw = prefs.getString("custom_input_labels_json", null)
+        if (!raw.isNullOrBlank()) {
+            try {
+                val obj = JSONObject(raw)
+                val saved = obj.optString(input.id, "").trim()
+                if (saved.isNotEmpty()) return saved
+                if (input.hdmiNumber > 0) {
+                    val byNum = obj.optString("hdmi_${input.hdmiNumber}", "").trim()
+                    if (byNum.isNotEmpty()) return byNum
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        if (input.kind == TvInputKind.HDMI && input.hdmiNumber == 1) {
+            return "Digiturk"
+        }
+        return input.label
+    }
+
+    fun saveCustomInputLabel(input: TvInputItem, customName: String?) {
+        try {
+            val raw = prefs.getString("custom_input_labels_json", null)
+            val obj = if (!raw.isNullOrBlank()) JSONObject(raw) else JSONObject()
+            val cleaned = customName?.trim().orEmpty()
+            if (cleaned.isEmpty()) {
+                obj.remove(input.id)
+                if (input.hdmiNumber > 0) obj.remove("hdmi_${input.hdmiNumber}")
+            } else {
+                obj.put(input.id, cleaned)
+                if (input.hdmiNumber > 0) obj.put("hdmi_${input.hdmiNumber}", cleaned)
+            }
+            prefs.edit().putString("custom_input_labels_json", obj.toString()).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    // --- Universal Reorder Persistence (Inputs & Apps Grid) ---
+    fun getInputOrder(): List<String> {
+        val raw = prefs.getString("custom_input_order_csv", null) ?: return emptyList()
+        return raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun saveInputOrder(ids: List<String>) {
+        prefs.edit().putString("custom_input_order_csv", ids.distinct().joinToString("|")).apply()
+    }
+
+    fun getAppGridOrder(): List<String> {
+        val raw = prefs.getString("custom_app_grid_order_csv", null) ?: return emptyList()
+        return raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun saveAppGridOrder(pkgs: List<String>) {
+        prefs.edit().putString("custom_app_grid_order_csv", pkgs.distinct().joinToString("|")).apply()
+    }
 }

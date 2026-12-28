@@ -44,9 +44,14 @@ class MainActivity : Activity() {
 
     private enum class HomeTab(val title: String) {
         FOR_YOU("Senin İçin"),
-        LIVE_TV("Canlı TV"),
         INPUTS("Girişler"),
         APPS("Uygulamalar")
+    }
+
+    private enum class ReorderKind {
+        PINNED_APP,
+        INPUT,
+        GRID_APP
     }
 
     private enum class AppCategory(val title: String) {
@@ -77,10 +82,12 @@ class MainActivity : Activity() {
     private lateinit var volumeHudView: VolumeHudView
 
     // Top bar views
-    private lateinit var wifiDotView: View
+    private var wifiDotView: View? = null
     private val navTabViews = mutableMapOf<HomeTab, Pair<TextView, GradientDrawable>>()
+    private val railTabViews = mutableMapOf<HomeTab, Triple<FrameLayout, View, GradientDrawable>>()
+    private val railIconViews = mutableMapOf<HomeTab, QuickIconView>()
 
-    // Editorial Stage views (FOR_YOU tab)
+    // Editorial Stage views (BeoCinema v3.0 FOR_YOU tab)
     private var forYouScrollView: ScrollView? = null
     private var stageClockText: TextView? = null
     private var stageDateText: TextView? = null
@@ -89,17 +96,25 @@ class MainActivity : Activity() {
     private var stageCityText: TextView? = null
     private var stageRainText: TextView? = null
     private var cinemaCaptionText: TextView? = null
+    private var heroKickerText: TextView? = null
+    private var heroTitleText: TextView? = null
+    private var heroSubText: TextView? = null
     private var tilesScrollView: HorizontalScrollView? = null
     private var tilesRow: LinearLayout? = null
     private var watchNextScrollView: HorizontalScrollView? = null
     private var watchNextRow: LinearLayout? = null
     private var watchNextItems: List<WatchNextItem> = emptyList()
 
-    // Urbanist embedded font family (assets/fonts/Urbanist-*.ttf)
+    // Urbanist + Editorial Serif font family (assets/fonts/Urbanist-*.ttf)
     private val fontLight: Typeface by lazy { loadFont("fonts/Urbanist-Light.ttf", "sans-serif-light") }
     private val fontRegular: Typeface by lazy { loadFont("fonts/Urbanist-Regular.ttf", "sans-serif") }
     private val fontMedium: Typeface by lazy { loadFont("fonts/Urbanist-Medium.ttf", "sans-serif-medium") }
     private val fontSemiBold: Typeface by lazy { loadFont("fonts/Urbanist-SemiBold.ttf", "sans-serif-medium") }
+    private val fontSerif: Typeface = Typeface.SERIF
+
+    private fun bonePrimary(): Int = if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.inkPrimary(false)
+    private fun boneSecondary(): Int = if (isDark) 0xA8F4F1EA.toInt() else GlassTheme.inkSecondary(false)
+    private fun boneTertiary(): Int = if (isDark) 0x72F4F1EA.toInt() else GlassTheme.inkTertiary(false)
 
     private fun loadFont(assetPath: String, fallbackFamily: String): Typeface {
         return try {
@@ -112,7 +127,7 @@ class MainActivity : Activity() {
     private fun applyUrbanistRecursive(view: View) {
         if (view is TextView) {
             val tf = view.typeface
-            if (tf !== fontLight && tf !== fontMedium && tf !== fontSemiBold && tf !== fontRegular) {
+            if (tf !== fontLight && tf !== fontMedium && tf !== fontSemiBold && tf !== fontRegular && tf !== fontSerif) {
                 view.typeface = fontRegular
             }
         } else if (view is ViewGroup) {
@@ -131,7 +146,7 @@ class MainActivity : Activity() {
     private lateinit var ambientCaptionText: TextView
     private var ambientKenBurnsAnim: android.animation.ValueAnimator? = null
 
-    // Top-bar Dynamic Island Now Playing capsule (v2.6.0)
+    // Top-bar Dynamic Island Now Playing capsule
     private var nowPlayingPill: LinearLayout? = null
     private var nowPlayingEq: MiniEqBarsView? = null
     private var nowPlayingTitle: TextView? = null
@@ -139,7 +154,8 @@ class MainActivity : Activity() {
     private var savedCinemaBmpBeforeSpotlight: android.graphics.Bitmap? = null
     private var savedCinemaCaptionBeforeSpotlight: String? = null
 
-    // Live Reorder Mode for Favorites dock (v2.7.0)
+    // Universal Live Reorder Mode (v3.0.0: Favorites, Inputs, and Apps Grid)
+    private var reorderingKind: ReorderKind? = null
     private var reorderingPkg: String? = null
     private var reorderBanner: TextView? = null
 
@@ -398,35 +414,123 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun enterReorderMode(packageName: String) {
-        reorderingPkg = packageName
+    private fun enterReorderMode(key: String, kind: ReorderKind = ReorderKind.PINNED_APP) {
+        reorderingKind = kind
+        reorderingPkg = key
         showReorderBanner(true)
-        renderObsidianTiles()
-        focusTileByPackage(packageName)
+        when (kind) {
+            ReorderKind.PINNED_APP -> {
+                renderObsidianTiles()
+                focusTileByPackage(key)
+            }
+            ReorderKind.INPUT -> {
+                renderActiveTab(focusContent = false)
+                focusViewByTag(tabContentHost, "input_$key")
+            }
+            ReorderKind.GRID_APP -> {
+                renderActiveTab(focusContent = false)
+                focusViewByTag(tabContentHost, "grid_$key")
+            }
+        }
     }
 
     private fun stepReorder(delta: Int) {
-        val pkg = reorderingPkg ?: return
-        val mutable = pinnedApps.toMutableList()
-        val idx = mutable.indexOfFirst { it.packageName == pkg }
-        if (idx < 0) return
-        val targetIdx = (idx + delta).coerceIn(0, mutable.size - 1)
-        if (targetIdx == idx) return
-        val item = mutable.removeAt(idx)
-        mutable.add(targetIdx, item)
-        pinnedApps = mutable
-        prefs.savePinnedPackages(mutable.map { it.packageName })
-        renderObsidianTiles()
-        focusTileByPackage(pkg)
+        val key = reorderingPkg ?: return
+        val kind = reorderingKind ?: ReorderKind.PINNED_APP
+        when (kind) {
+            ReorderKind.PINNED_APP -> {
+                val mutable = pinnedApps.toMutableList()
+                val idx = mutable.indexOfFirst { it.packageName == key }
+                if (idx < 0) return
+                val targetIdx = (idx + delta).coerceIn(0, mutable.size - 1)
+                if (targetIdx == idx) return
+                val item = mutable.removeAt(idx)
+                mutable.add(targetIdx, item)
+                pinnedApps = mutable
+                prefs.savePinnedPackages(mutable.map { it.packageName })
+                renderObsidianTiles()
+                focusTileByPackage(key)
+            }
+            ReorderKind.INPUT -> {
+                val mutable = tvInputs.toMutableList()
+                val idx = mutable.indexOfFirst { it.id == key }
+                if (idx < 0) return
+                val targetIdx = (idx + delta).coerceIn(0, mutable.size - 1)
+                if (targetIdx == idx) return
+                val item = mutable.removeAt(idx)
+                mutable.add(targetIdx, item)
+                tvInputs = mutable
+                prefs.saveInputOrder(mutable.map { it.id })
+                renderActiveTab(focusContent = false)
+                focusViewByTag(tabContentHost, "input_$key")
+            }
+            ReorderKind.GRID_APP -> {
+                val all = getOrderedAllApps().toMutableList()
+                val idx = all.indexOfFirst { it.packageName == key }
+                if (idx < 0) return
+                val targetIdx = (idx + delta).coerceIn(0, all.size - 1)
+                if (targetIdx == idx) return
+                val item = all.removeAt(idx)
+                all.add(targetIdx, item)
+                prefs.saveAppGridOrder(all.map { it.packageName })
+                renderActiveTab(focusContent = false)
+                focusViewByTag(tabContentHost, "grid_$key")
+            }
+        }
     }
 
     private fun exitReorderMode() {
-        val pkg = reorderingPkg ?: return
+        val key = reorderingPkg ?: return
+        val kind = reorderingKind ?: ReorderKind.PINNED_APP
         reorderingPkg = null
+        reorderingKind = null
         showReorderBanner(false)
-        renderObsidianTiles()
-        focusTileByPackage(pkg)
+        when (kind) {
+            ReorderKind.PINNED_APP -> {
+                renderObsidianTiles()
+                focusTileByPackage(key)
+            }
+            ReorderKind.INPUT -> {
+                renderActiveTab(focusContent = false)
+                focusViewByTag(tabContentHost, "input_$key")
+            }
+            ReorderKind.GRID_APP -> {
+                renderActiveTab(focusContent = false)
+                focusViewByTag(tabContentHost, "grid_$key")
+            }
+        }
         toast("Sıralama kaydedildi")
+    }
+
+    private fun focusViewByTag(root: View, tagVal: String) {
+        mainHandler.post {
+            root.findViewWithTag<View>(tagVal)?.requestFocus()
+        }
+    }
+
+    private fun getOrderedAllApps(): List<AppItem> {
+        val all = (pinnedApps + otherApps).distinctBy { it.packageName }
+        val order = prefs.getAppGridOrder()
+        if (order.isEmpty()) return all
+        val orderIdx = order.withIndex().associate { it.value to it.index }
+        return all.sortedWith(compareBy<AppItem> { orderIdx[it.packageName] ?: Int.MAX_VALUE })
+    }
+
+    private fun applySavedInputOrderAndLabels(raw: List<TvInputItem>): List<TvInputItem> {
+        val relabeled = raw.map { inp ->
+            val custom = prefs.getCustomInputLabel(inp)
+            if (custom != inp.label) inp.copy(label = custom) else inp
+        }
+        val order = prefs.getInputOrder()
+        if (order.isEmpty()) return relabeled
+        val orderIdx = order.withIndex().associate { it.value to it.index }
+        return relabeled.sortedWith(compareBy<TvInputItem> { orderIdx[it.id] ?: Int.MAX_VALUE })
+    }
+
+    private fun focusActiveRailTab(): Boolean {
+        val triple = railTabViews[activeTab] ?: return false
+        triple.first.requestFocus()
+        return true
     }
 
     private fun focusTileByPackage(packageName: String) {
@@ -452,15 +556,15 @@ class MainActivity : Activity() {
         }
         if (reorderBanner == null) {
             val tv = TextView(this).apply {
-                text = "‹  Taşıma Modu:  ◀ ▶ ile kaydır  ·  OK veya Geri: Bırak  ›"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTextColor(Color.WHITE)
+                text = "Taşıma Modu  ·  ◀ ▶ ile kaydır  ·  OK veya Geri: Bırak"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(0xFFF4F1EA.toInt())
                 typeface = fontSemiBold
                 setPadding(dp(20f), dp(9f), dp(20f), dp(9f))
                 background = GradientDrawable().apply {
                     cornerRadius = dpF(20f)
-                    setColor(0xEA181C26.toInt())
-                    setStroke(dp(1.5f), 0xE6FFFFFF.toInt())
+                    setColor(0xEC14161D.toInt())
+                    setStroke(dp(1.25f), 0xB8F4F1EA.toInt())
                 }
                 elevation = dpF(20f)
             }
@@ -470,21 +574,24 @@ class MainActivity : Activity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                ).apply { topMargin = dp(68f) }
+                ).apply { topMargin = dp(24f) }
             )
             reorderBanner = tv
         }
         reorderBanner?.visibility = View.VISIBLE
     }
 
-    /** Prevents D-pad Left on the first item or Right on the last item of a horizontal row from jumping to another row/top bar. */
-    private fun lockHorizontalEdges(row: ViewGroup) {
+    /** Leftmost card pressing Left smoothly moves to the R2 Left Rail; rightmost card pressing Right stays locked. */
+    private fun lockHorizontalEdges(row: ViewGroup, allowLeftToRail: Boolean = true) {
         val count = row.childCount
         for (i in 0 until count) {
             val child = row.getChildAt(i)
             child.setOnKeyListener { _, keyCode, event ->
                 if (event.action == KeyEvent.ACTION_DOWN) {
-                    if (i == 0 && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return@setOnKeyListener true
+                    if (i == 0 && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        if (allowLeftToRail) focusActiveRailTab()
+                        return@setOnKeyListener true
+                    }
                     if (i == count - 1 && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) return@setOnKeyListener true
                 }
                 false
@@ -604,13 +711,32 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun updateCinemaCaptionUi() {
-        val tv = cinemaCaptionText ?: return
-        if (prefs.getBackdropMode() == BackdropMode.CINEMA && currentCinemaCaption.isNotBlank()) {
-            tv.text = currentCinemaCaption
-            tv.visibility = View.VISIBLE
+    private fun parseCinemaTitleAndSub(): Pair<String, String> {
+        val raw = currentCinemaCaption.trim()
+        if (raw.isEmpty()) return Pair("CamTV", "")
+        val m = Regex("^(.+?)\\s*\\((\\d{4})\\)$").find(raw)
+        return if (m != null) {
+            Pair(m.groupValues[1].trim(), "Film & Dizi · ${m.groupValues[2]}")
         } else {
-            tv.visibility = View.GONE
+            Pair(raw, "Film & Dizi")
+        }
+    }
+
+    private fun updateCinemaCaptionUi() {
+        val titleTv = heroTitleText
+        val subTv = heroSubText ?: cinemaCaptionText
+        if (prefs.getBackdropMode() == BackdropMode.CINEMA && currentCinemaCaption.isNotBlank()) {
+            val (t, sub) = parseCinemaTitleAndSub()
+            val curFocus = currentFocus
+            val focusingAppTile = curFocus != null && curFocus.parent === tilesRow
+            if (!focusingAppTile) {
+                heroKickerText?.text = "SİNEMA ARKA PLANI"
+                titleTv?.text = t
+                subTv?.text = sub
+                subTv?.visibility = if (sub.isNotBlank()) View.VISIBLE else View.GONE
+            }
+        } else {
+            subTv?.visibility = View.GONE
         }
     }
 
@@ -667,31 +793,37 @@ class MainActivity : Activity() {
             )
         )
 
-        // Layer 2: Edge-to-edge Obsidian TV Content
-        val rootCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        // Layer 2: BeoCinema v3.0 — Left R2 Architectural Rail + Full-Bleed Pure Cinema Stage
+        val rootRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(42f), dp(22f), dp(42f), dp(20f))
         }
 
-        rootCol.addView(buildTopBar(), matchWrap(bottom = 12f))
+        rootRow.addView(
+            buildLeftRail(),
+            LinearLayout.LayoutParams(
+                dp(66f),
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
 
         tabContentHost = FrameLayout(this).apply {
             clipChildren = false
             clipToPadding = false
+            setPadding(dp(36f), dp(24f), dp(36f), dp(20f))
         }
-        rootCol.addView(
+        rootRow.addView(
             tabContentHost,
             LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
+                ViewGroup.LayoutParams.MATCH_PARENT,
                 1f
             )
         )
 
         rootFrame.addView(
-            rootCol,
+            rootRow,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -1007,18 +1139,158 @@ class MainActivity : Activity() {
         return tv
     }
 
-    private fun updateNavTabVisuals() {
-        navTabViews.forEach { (tab, pair) ->
-            val (tv, pillBg) = pair
-            val selected = tab == activeTab
-            if (!tv.hasFocus()) {
-                pillBg.setColor(if (selected) (if (isDark) 0xE6FFFFFF.toInt() else 0xFFFFFFFF.toInt()) else Color.TRANSPARENT)
-                tv.setTextColor(
-                    if (selected) {
-                        if (isDark) 0xFF0A0C12.toInt() else GlassTheme.ACCENT_AZURE
-                    } else {
-                        GlassTheme.inkSecondary(isDark)
+    /** BeoCinema v3.0 — R2 Left Architectural Rail (Left Platinum Light Pillar + Machined Dark Glass Squircle). */
+    private fun buildLeftRail(): FrameLayout {
+        val railOuter = FrameLayout(this).apply {
+            setBackgroundColor(if (isDark) 0xEC0B0C0F.toInt() else 0xF0EEF2F8.toInt())
+            clipChildren = false
+            clipToPadding = false
+        }
+
+        // Right 1dp hairline divider
+        railOuter.addView(
+            View(this).apply {
+                setBackgroundColor(if (isDark) 0x16F4F1EA else 0x1E101D2E)
+            },
+            FrameLayout.LayoutParams(dp(1f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
+        )
+
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(22f), 0, dp(20f))
+        }
+
+        railTabViews.clear()
+        railIconViews.clear()
+
+        fun makeRailItem(
+            iconType: QuickIconView.IconType,
+            tooltip: String,
+            tab: HomeTab? = null,
+            onClick: () -> Unit
+        ): FrameLayout {
+            val row = FrameLayout(this).apply {
+                isFocusable = true
+                isClickable = true
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(46f)
+                ).apply { bottomMargin = dp(8f) }
+            }
+
+            // R2 Left-edge platinum vertical light pillar (3.5dp x 26dp)
+            val pillar = View(this).apply {
+                background = GradientDrawable().apply {
+                    cornerRadii = floatArrayOf(0f, 0f, dpF(4f), dpF(4f), dpF(4f), dpF(4f), 0f, 0f)
+                    setColor(if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                }
+                visibility = View.INVISIBLE
+            }
+            row.addView(
+                pillar,
+                FrameLayout.LayoutParams(dp(3.5f), dp(26f), Gravity.START or Gravity.CENTER_VERTICAL)
+            )
+
+            // Centered machined dark-glass squircle behind icon
+            val sqBg = GradientDrawable().apply {
+                cornerRadius = dpF(11f)
+                setColor(Color.TRANSPARENT)
+            }
+            val sq = FrameLayout(this).apply {
+                background = sqBg
+            }
+            val ic = QuickIconView(this, iconType).apply {
+                setIconColor(if (isDark) 0x58F4F1EA else 0x70101D2E)
+            }
+            sq.addView(ic, FrameLayout.LayoutParams(dp(19f), dp(19f), Gravity.CENTER))
+            row.addView(sq, FrameLayout.LayoutParams(dp(40f), dp(38f), Gravity.CENTER))
+
+            if (tab != null) {
+                railTabViews[tab] = Triple(row, pillar, sqBg)
+                railIconViews[tab] = ic
+            }
+
+            row.setOnFocusChangeListener { v, hasFocus ->
+                val isSel = tab != null && tab == activeTab
+                if (hasFocus) {
+                    elasticFocusOverlay.hide()
+                    pillar.visibility = View.VISIBLE
+                    sqBg.setColor(if (isDark) 0x3AF4F1EA else 0x260A84FF)
+                    sqBg.setStroke(dp(1f), if (isDark) 0x4CF4F1EA else 0x550A84FF)
+                    ic.setIconColor(if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                } else {
+                    pillar.visibility = if (isSel) View.VISIBLE else View.INVISIBLE
+                    sqBg.setColor(if (isSel) (if (isDark) 0x24F4F1EA else 0x180A84FF) else Color.TRANSPARENT)
+                    sqBg.setStroke(dp(1f), if (isSel) (if (isDark) 0x26F4F1EA else 0x220A84FF) else Color.TRANSPARENT)
+                    ic.setIconColor(
+                        if (isSel) bonePrimary()
+                        else (if (isDark) 0x58F4F1EA else 0x70101D2E)
+                    )
+                }
+            }
+
+            row.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return@setOnKeyListener true
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        val target = if (activeTab == HomeTab.FOR_YOU) firstTileView else firstTabContentView
+                        target?.requestFocus()
+                        return@setOnKeyListener true
                     }
+                }
+                false
+            }
+            row.setOnClickListener { onClick() }
+            return row
+        }
+
+        // Top flexible spacer so 3 core tabs sit gracefully centered vertically
+        col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        col.addView(makeRailItem(QuickIconView.IconType.HOME, "Senin İçin", HomeTab.FOR_YOU) {
+            switchTab(HomeTab.FOR_YOU, focusContent = true)
+        })
+        col.addView(makeRailItem(QuickIconView.IconType.HDMI, "Girişler", HomeTab.INPUTS) {
+            switchTab(HomeTab.INPUTS, focusContent = true)
+        })
+        col.addView(makeRailItem(QuickIconView.IconType.GRID, "Uygulamalar", HomeTab.APPS) {
+            switchTab(HomeTab.APPS, focusContent = true)
+        })
+
+        // Bottom flexible spacer separating utilities
+        col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        col.addView(makeRailItem(QuickIconView.IconType.MIC, "Sesli Arama") {
+            launchVoiceSearch()
+        })
+        col.addView(makeRailItem(QuickIconView.IconType.SETTINGS, "Kontrol Merkezi") {
+            showSettingsModal()
+        })
+
+        railOuter.addView(
+            col,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        updateNavTabVisuals()
+        return railOuter
+    }
+
+    private fun updateNavTabVisuals() {
+        railTabViews.forEach { (tab, triple) ->
+            val (row, pillar, sqBg) = triple
+            val ic = railIconViews[tab]
+            val selected = tab == activeTab
+            if (!row.hasFocus()) {
+                pillar.visibility = if (selected) View.VISIBLE else View.INVISIBLE
+                sqBg.setColor(if (selected) (if (isDark) 0x24F4F1EA else 0x180A84FF) else Color.TRANSPARENT)
+                sqBg.setStroke(dp(1f), if (selected) (if (isDark) 0x26F4F1EA else 0x220A84FF) else Color.TRANSPARENT)
+                ic?.setIconColor(
+                    if (selected) bonePrimary()
+                    else (if (isDark) 0x58F4F1EA else 0x70101D2E)
                 )
             }
         }
@@ -1149,10 +1421,12 @@ class MainActivity : Activity() {
         stageCityText = null
         stageRainText = null
         cinemaCaptionText = null
+        heroKickerText = null
+        heroTitleText = null
+        heroSubText = null
 
         val contentView: View = when (activeTab) {
             HomeTab.FOR_YOU -> buildForYouTab()
-            HomeTab.LIVE_TV -> buildLiveTvTab()
             HomeTab.INPUTS -> buildInputsTab()
             HomeTab.APPS -> buildAppsTab()
         }
@@ -1179,10 +1453,12 @@ class MainActivity : Activity() {
     }
 
     /**
-     * #1 Apple tvOS 26 Obsidian Liquid Glass Home Tab:
-     * - Editorial borderless Clock + Date (left) & Samsun, Atakum Weather (right)
-     * - Single clean row of full-bleed dark Obsidian Favorite App Tiles with Elastic Liquid Glide
-     * - Floating bottom tvOS Dock for Live TV / HDMI Inputs / All Apps + subtle cinema caption
+     * CamTV v3.0 — BeoCinema Pure Cinema Home Stage:
+     * - Zero pills, zero white box borders, single left architectural axis
+     * - Top row: crisp tabular Urbanist clock/date (left) + pure-typography Atakum weather (right)
+     * - Middle: Editorial Serif hero title + kicker (zero dot!) + subtitle
+     * - Bottom: frameless pure-lift favorite app cards
+     * - 2nd Layer (D-pad Down): Editorial Serif "İzlemeye Devam Et" frameless poster strip
      */
     private fun buildForYouTab(): View {
         val vScroll = ScrollView(this).apply {
@@ -1190,11 +1466,6 @@ class MainActivity : Activity() {
             clipChildren = false
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            setOnScrollChangeListener { _, _, _, _, _ ->
-                if (::elasticFocusOverlay.isInitialized) {
-                    elasticFocusOverlay.syncToLiveTargetIfSettled()
-                }
-            }
         }
         forYouScrollView = vScroll
 
@@ -1205,39 +1476,40 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, dp(24f))
         }
 
-        // Upper Editorial Stage (Option A — Pure typography, zero heavy boxes!)
-        val stageRow = LinearLayout(this).apply {
+        // Top Architectural Row: Compact Clock/Date (left) + Pure Typography Weather (right)
+        val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.BOTTOM
+            gravity = Gravity.TOP
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(4f), dp(26f), dp(4f), dp(32f))
+            setPadding(0, dp(4f), 0, dp(72f))
         }
 
         val clockCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         stageClockText = TextView(this).apply {
             text = clockFormat.format(Date())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 82f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = fontLight
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+            setTextColor(bonePrimary())
+            typeface = fontRegular
             includeFontPadding = false
             letterSpacing = -0.02f
         }
         clockCol.addView(stageClockText)
 
         stageDateText = TextView(this).apply {
-            text = fullDateFormat.format(Date()).replaceFirstChar { it.uppercase(Locale("tr", "TR")) }
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTextColor(GlassTheme.inkSecondary(isDark))
-            typeface = fontRegular
-            setPadding(dp(3f), dp(4f), 0, 0)
+            text = fullDateFormat.format(Date()).uppercase(Locale("tr", "TR"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(boneTertiary())
+            typeface = fontMedium
+            letterSpacing = 0.08f
+            setPadding(0, dp(3f), 0, 0)
         }
         clockCol.addView(stageDateText)
-        stageRow.addView(clockCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        topRow.addView(clockCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        // Clickable Samsun, Atakum Weather Summary (opens W2 Split Editorial modal)
+        // Pure-typography clickable Atakum Weather (zero pill border)
         val weatherTouchBg = GradientDrawable().apply {
-            cornerRadius = dpF(18f)
+            cornerRadius = dpF(12f)
             setColor(Color.TRANSPARENT)
         }
         val weatherBox = LinearLayout(this).apply {
@@ -1246,36 +1518,36 @@ class MainActivity : Activity() {
             background = weatherTouchBg
             isFocusable = true
             isClickable = true
-            setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
         }
         val tempRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         stageWeatherIcon = WeatherIconView(this)
-        tempRow.addView(stageWeatherIcon, LinearLayout.LayoutParams(dp(34f), dp(34f)).apply { rightMargin = dp(8f) })
+        tempRow.addView(stageWeatherIcon, LinearLayout.LayoutParams(dp(20f), dp(20f)).apply { rightMargin = dp(7f) })
+        stageCityText = TextView(this).apply {
+            text = "Atakum"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(boneSecondary())
+            typeface = fontRegular
+            setPadding(0, 0, dp(6f), 0)
+        }
+        tempRow.addView(stageCityText)
         stageTempText = TextView(this).apply {
             text = "--°"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = fontLight
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(bonePrimary())
+            typeface = fontSemiBold
             includeFontPadding = false
         }
         tempRow.addView(stageTempText)
         weatherBox.addView(tempRow)
 
-        stageCityText = TextView(this).apply {
-            text = "Samsun, Atakum"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(GlassTheme.inkSecondary(isDark))
-            setPadding(0, dp(3f), 0, 0)
-        }
-        weatherBox.addView(stageCityText)
-
         stageRainText = TextView(this).apply {
             visibility = View.GONE
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTextColor(GlassTheme.ACCENT_TEAL)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(boneSecondary())
             typeface = fontMedium
             setPadding(0, dp(2f), 0, 0)
         }
@@ -1284,43 +1556,70 @@ class MainActivity : Activity() {
         weatherBox.setOnFocusChangeListener { v, hasFocus ->
             if (hasFocus) {
                 forYouScrollView?.smoothScrollTo(0, 0)
-                weatherTouchBg.setColor(if (isDark) 0x1AFFFFFF else 0x55FFFFFF)
-                elasticFocusOverlay.glideTo(v, rootFrame, dpF(18f), GlassTheme.ACCENT_TEAL, isDark)
+                weatherTouchBg.setColor(if (isDark) 0x24F4F1EA else 0x33101D2E)
+                elasticFocusOverlay.hide()
             } else {
                 weatherTouchBg.setColor(Color.TRANSPARENT)
             }
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.04f, liftDp = 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.04f, liftDp = 1f)
+        }
+        weatherBox.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) return@setOnKeyListener true
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    focusActiveRailTab()
+                    return@setOnKeyListener true
+                }
+            }
+            false
         }
         weatherBox.setOnClickListener { showWeatherModal() }
-        stageRow.addView(weatherBox, LinearLayout.LayoutParams(
+        topRow.addView(weatherBox, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ))
-        col.addView(stageRow, matchWrap())
+        col.addView(topRow, matchWrap())
 
-        // Section Label: FAVORİ UYGULAMALAR
-        val rowHead = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4f), 0, dp(4f), dp(10f))
+        // Editorial Serif Hero Block (aligned strictly on left axis, ZERO dot!)
+        val heroBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(12f), 0, dp(26f))
         }
-        rowHead.addView(TextView(this).apply {
-            text = "FAVORİ UYGULAMALAR"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(GlassTheme.inkTertiary(isDark))
-            typeface = fontMedium
-            letterSpacing = 0.12f
-        })
-        rowHead.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        cinemaCaptionText = TextView(this).apply {
-            visibility = View.GONE
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(GlassTheme.inkTertiary(isDark))
+        heroKickerText = TextView(this).apply {
+            text = "SİNEMA ARKA PLANI"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextColor(boneTertiary())
+            typeface = fontSemiBold
+            letterSpacing = 0.16f
         }
-        rowHead.addView(cinemaCaptionText)
-        col.addView(rowHead, matchWrap())
+        heroBlock.addView(heroKickerText)
 
-        // Single Clean Row of Obsidian Cinematic App Tiles (zero white banner boxes!)
+        heroTitleText = TextView(this).apply {
+            text = "CamTV"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(4f), 0, 0)
+        }
+        heroBlock.addView(heroTitleText)
+
+        heroSubText = TextView(this).apply {
+            text = ""
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(boneSecondary())
+            typeface = fontRegular
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(5f), 0, 0)
+        }
+        heroBlock.addView(heroSubText)
+        cinemaCaptionText = heroSubText
+        col.addView(heroBlock, matchWrap())
+
+        // Bottom Frameless Pure-Lift Favorite Apps Row
         val tilesScroll = makeHorizontalStrip()
         tilesScrollView = tilesScroll
         val tRow = LinearLayout(this).apply {
@@ -1328,30 +1627,19 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(2f), dp(8f), dp(24f), dp(12f))
+            setPadding(dp(2f), dp(10f), dp(24f), dp(42f))
         }
         tilesRow = tRow
         tilesScroll.addView(tRow)
         col.addView(tilesScroll, matchWrap())
 
-        // Bottom Floating tvOS Obsidian Dock (sits cleanly at bottom of first screenfold)
-        col.addView(buildBottomObsidianDock(), LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            topMargin = dp(24f)
-            bottomMargin = dp(28f)
-        })
-
-        // --- 2ND LAYER (Scrolls smoothly into view on D-pad Down; zero clutter on opening screen!) ---
+        // --- 2ND LAYER (Scrolls smoothly into view on D-pad Down) ---
         col.addView(TextView(this).apply {
-            text = "İZLEMEYE DEVAM ET"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(GlassTheme.inkTertiary(isDark))
-            typeface = fontMedium
-            letterSpacing = 0.12f
-            setPadding(dp(4f), dp(4f), dp(4f), dp(10f))
+            text = "İzlemeye Devam Et"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+            setPadding(dp(2f), dp(12f), dp(4f), dp(12f))
         }, matchWrap())
 
         val wnScroll = makeHorizontalStrip()
@@ -1361,7 +1649,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(2f), dp(6f), dp(24f), dp(14f))
+            setPadding(dp(2f), dp(6f), dp(24f), dp(18f))
         }
         watchNextRow = wnRow
         wnScroll.addView(wnRow)
@@ -1546,20 +1834,20 @@ class MainActivity : Activity() {
         ))
 
         card.setOnFocusChangeListener { v, hasFocus ->
-            glass.setFocusedState(hasFocus)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.035f, liftDp = 2f)
+            glass.setFocusedState(false)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.055f, liftDp = 3.5f)
             if (hasFocus) {
+                elasticFocusOverlay.hide()
                 if (index == 0) watchNextScrollView?.smoothScrollTo(0, 0)
+                applyRowDepthDimming(watchNextRow, v)
                 backdropView.setFocusAmbientColor(item.accentColor, 0.75f)
-                elasticFocusOverlay.glideTo(
-                    target = v,
-                    rootContainer = rootFrame,
-                    cornerRadiusPx = dpF(18f),
-                    accent = item.accentColor,
-                    isDark = isDark,
-                    insetPx = dpF(4f),
-                    scrollHost = watchNextScrollView
-                )
+            } else {
+                mainHandler.post {
+                    val cur = currentFocus
+                    if (cur == null || cur.parent !== watchNextRow) {
+                        applyRowDepthDimming(watchNextRow, null)
+                    }
+                }
             }
         }
         card.isLongClickable = true
@@ -1630,7 +1918,7 @@ class MainActivity : Activity() {
         )
     }
 
-    /** Upgrade #1: Apple tvOS Depth-of-Field — gently dims unfocused sibling cards so the focused card pops. */
+    /** BeoCinema v3.0 Depth-of-Field — unfocused sibling cards dim to 50% so focused card commands the stage. */
     private fun applyRowDepthDimming(row: LinearLayout?, focusedChild: View?) {
         if (row == null) return
         for (i in 0 until row.childCount) {
@@ -1638,48 +1926,49 @@ class MainActivity : Activity() {
             val targetAlpha = when {
                 focusedChild == null -> 1f
                 child === focusedChild -> 1f
-                else -> 0.72f
+                else -> 0.50f
             }
             if (child.alpha != targetAlpha) {
-                child.animate().alpha(targetAlpha).setDuration(150L).start()
+                child.animate().alpha(targetAlpha).setDuration(160L).start()
             }
         }
     }
 
-    /** Upgrade #4: Dynamic Spotlight — shows last watched title & timestamp caption without replacing high-res cinema backdrop. */
+    /** BeoCinema v3.0 Editorial Serif Hero Spotlight — updates kicker/title/subtitle without touching high-res cinema backdrop. */
     private fun applyAppSpotlight(app: AppItem?) {
-        val cap = cinemaCaptionText ?: return
+        val kicker = heroKickerText ?: return
+        val titleTv = heroTitleText ?: return
+        val subTv = heroSubText ?: return
+
+        val (cinemaTitle, cinemaSub) = parseCinemaTitleAndSub()
         if (app == null) {
-            if (savedCinemaCaptionBeforeSpotlight != null) {
-                cap.text = savedCinemaCaptionBeforeSpotlight
-                cap.visibility = if (savedCinemaCaptionBeforeSpotlight!!.isNotBlank()) View.VISIBLE else View.GONE
-                savedCinemaCaptionBeforeSpotlight = null
-            }
+            kicker.text = "SİNEMA ARKA PLANI"
+            titleTv.text = cinemaTitle
+            subTv.text = cinemaSub
+            subTv.visibility = if (cinemaSub.isNotBlank()) View.VISIBLE else View.GONE
             return
         }
 
         val entry = prefs.getMediaHistory().firstOrNull { it.packageName == app.packageName }
-        if (entry == null) {
-            if (savedCinemaCaptionBeforeSpotlight != null) {
-                cap.text = savedCinemaCaptionBeforeSpotlight
-                cap.visibility = if (savedCinemaCaptionBeforeSpotlight!!.isNotBlank()) View.VISIBLE else View.GONE
-                savedCinemaCaptionBeforeSpotlight = null
-            }
-            return
+        if (entry != null) {
+            kicker.text = "${app.label.uppercase(Locale("tr", "TR"))} · KALDIĞIN YERDEN"
+            titleTv.text = entry.title
+            val tb = WatchNextRepository.formatTimeBadge(entry.positionMs, entry.durationMs)
+            val rem = WatchNextRepository.formatRemaining(entry.positionMs, entry.durationMs)
+            val parts = listOfNotNull(tb, rem, entry.subtitle.takeIf { it.isNotBlank() && it != entry.title })
+            subTv.text = parts.joinToString("  ·  ")
+            subTv.visibility = View.VISIBLE
+        } else {
+            kicker.text = "${app.label.uppercase(Locale("tr", "TR"))} · FAVORİ"
+            titleTv.text = if (currentCinemaCaption.isNotBlank()) cinemaTitle else app.label
+            subTv.text = shortTagForApp(app)
+            subTv.visibility = View.VISIBLE
         }
-
-        if (savedCinemaCaptionBeforeSpotlight == null) {
-            savedCinemaCaptionBeforeSpotlight = cap.text?.toString() ?: ""
-        }
-        val tb = WatchNextRepository.formatTimeBadge(entry.positionMs, entry.durationMs)
-        val spotLabel = if (tb != null) "▶ ${entry.title}  ·  $tb" else "▶ ${entry.title}"
-        cap.text = spotLabel
-        cap.visibility = View.VISIBLE
     }
 
     private fun buildObsidianAppTile(app: AppItem, index: Int): View {
         val minimalMode = prefs.getCardStyleMode() == CardStyleMode.MINIMAL_ANTHRACITE
-        val radius = dpF(19f)
+        val radius = dpF(12f)
 
         val glass = makeGlass(
             cornerRadiusPx = radius,
@@ -1687,40 +1976,37 @@ class MainActivity : Activity() {
             accentColor = app.accentColor,
             strongGlass = true,
             cornerWash = !minimalMode,
-            drawFocusRing = false // Delegated to 60fps Bold Liquid-Mercury ElasticFocusOverlay!
+            drawFocusRing = false
         )
 
-        val card = FrameLayout(this).apply {
-            background = if (minimalMode) {
-                GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    if (isDark) {
-                        intArrayOf(0xEB222630.toInt(), 0xEE161922.toInt(), 0xF2101218.toInt())
-                    } else {
-                        intArrayOf(0xEBFFFFFF.toInt(), 0xE6EFF3FA.toInt(), 0xE2E5ECF6.toInt())
-                    }
-                ).apply {
-                    cornerRadius = radius
-                    setStroke(dp(1.1f), if (isDark) 0x26FFFFFF else 0x2E101D2E)
-                }
+        val minimalBg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (isDark) {
+                intArrayOf(0xEB22252E.toInt(), 0xEE151820.toInt(), 0xF20E1016.toInt())
             } else {
-                glass
+                intArrayOf(0xEBFFFFFF.toInt(), 0xE6EFF3FA.toInt(), 0xE2E5ECF6.toInt())
             }
+        ).apply {
+            cornerRadius = radius
+            setStroke(dp(1f), if (isDark) 0x1AF4F1EA else 0x26101D2E)
+        }
+
+        val card = FrameLayout(this).apply {
+            background = if (minimalMode) minimalBg else glass
             isFocusable = true
             isClickable = true
             isLongClickable = true
             clipChildren = true
-            layoutParams = LinearLayout.LayoutParams(dp(170f), dp(124f)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(172f), dp(110f)).apply {
                 rightMargin = dp(14f)
             }
         }
 
         if (minimalMode) {
-            // Subtle monochromatic film grain + bottom accent color glow wash (Upgrade #2)
             card.addView(object : View(this@MainActivity) {
                 private val gPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                     shader = GrainTexturePool.getShader()
-                    alpha = if (isDark) 24 else 14
+                    alpha = if (isDark) 22 else 12
                 }
                 private val washPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
                 private val cPath = android.graphics.Path()
@@ -1736,8 +2022,8 @@ class MainActivity : Activity() {
                     canvas.clipPath(cPath)
                     canvas.drawRect(rF, gPaint)
                     washPaint.shader = android.graphics.RadialGradient(
-                        w * 0.5f, h * 1.05f, w * 0.72f,
-                        GlassTheme.withAlpha(app.accentColor, if (isDark) 0.34f else 0.18f),
+                        w * 0.5f, h * 1.08f, w * 0.72f,
+                        GlassTheme.withAlpha(app.accentColor, if (isDark) 0.30f else 0.16f),
                         0x00000000,
                         android.graphics.Shader.TileMode.CLAMP
                     )
@@ -1753,19 +2039,19 @@ class MainActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = if (minimalMode) Gravity.CENTER else Gravity.TOP
-            setPadding(dp(16f), dp(15f), dp(16f), dp(14f))
+            setPadding(dp(16f), dp(14f), dp(16f), dp(13f))
         }
 
         val iconImg = ImageView(this).apply {
             if (app.icon != null) setImageDrawable(app.icon)
             else if (app.banner != null) setImageDrawable(app.banner)
             scaleType = ImageView.ScaleType.CENTER_CROP
-            outlineProvider = roundedOutline(dpF(if (minimalMode) 13f else 11f))
+            outlineProvider = roundedOutline(dpF(if (minimalMode) 11f else 10f))
             clipToOutline = true
         }
-        val iconSize = if (minimalMode) dp(46f) else dp(38f)
+        val iconSize = if (minimalMode) dp(42f) else dp(36f)
         content.addView(iconImg, LinearLayout.LayoutParams(iconSize, iconSize).apply {
-            if (minimalMode) bottomMargin = dp(10f)
+            if (minimalMode) bottomMargin = dp(8f)
         })
 
         if (!minimalMode) {
@@ -1774,8 +2060,8 @@ class MainActivity : Activity() {
 
         content.addView(TextView(this).apply {
             text = app.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (minimalMode) 13.5f else 14.5f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (minimalMode) 13f else 14f)
+            setTextColor(bonePrimary())
             typeface = fontSemiBold
             includeFontPadding = false
             maxLines = 1
@@ -1786,8 +2072,8 @@ class MainActivity : Activity() {
         if (!minimalMode) {
             content.addView(TextView(this).apply {
                 text = shortTagForApp(app)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTextColor(GlassTheme.inkTertiary(isDark))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setTextColor(boneTertiary())
                 typeface = fontRegular
                 includeFontPadding = false
                 maxLines = 1
@@ -1801,7 +2087,6 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
-        // Upgrade #1: One-shot Apple tvOS diagonal specular glass glint overlay
         val glintView = SpecularGlintView(this, radius)
         card.addView(glintView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1809,9 +2094,18 @@ class MainActivity : Activity() {
         ))
 
         card.setOnFocusChangeListener { v, hasFocus ->
-            if (!minimalMode) glass.setFocusedState(hasFocus)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.04f, liftDp = 2.5f)
+            if (minimalMode) {
+                minimalBg.setStroke(
+                    dp(if (hasFocus) 1.3f else 1f),
+                    if (hasFocus) (if (isDark) 0x72F4F1EA else GlassTheme.ACCENT_AZURE)
+                    else (if (isDark) 0x1AF4F1EA else 0x26101D2E)
+                )
+            } else {
+                glass.setFocusedState(false)
+            }
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.07f, liftDp = 4f)
             if (hasFocus) {
+                elasticFocusOverlay.hide()
                 if (index == 0) {
                     tilesScrollView?.smoothScrollTo(0, 0)
                 }
@@ -1819,15 +2113,6 @@ class MainActivity : Activity() {
                 glintView.triggerGlint()
                 backdropView.setFocusAmbientColor(app.accentColor, 0.75f)
                 applyAppSpotlight(app)
-                elasticFocusOverlay.glideTo(
-                    target = v,
-                    rootContainer = rootFrame,
-                    cornerRadiusPx = radius,
-                    accent = app.accentColor,
-                    isDark = isDark,
-                    insetPx = dpF(if (minimalMode) 0f else 4f),
-                    scrollHost = tilesScrollView
-                )
             } else {
                 mainHandler.post {
                     val cur = currentFocus
@@ -2067,14 +2352,28 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(0, dp(10f), 0, 0)
+            setPadding(0, dp(12f), 0, 0)
         }
         col.addView(TextView(this).apply {
-            text = "TV VE HDMI GİRİŞLERİ (${tvInputs.size})"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(GlassTheme.inkTertiary(isDark))
-            letterSpacing = 0.12f
-        }, matchWrap(bottom = 14f))
+            text = "HARİCİ & DAHİLİ KAYNAKLAR"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextColor(boneTertiary())
+            typeface = fontSemiBold
+            letterSpacing = 0.16f
+        }, matchWrap(bottom = 3f))
+
+        col.addView(TextView(this).apply {
+            text = "Girişler"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+        }, matchWrap(bottom = 4f))
+
+        col.addView(TextView(this).apply {
+            text = "Basılı tutarak sırayı veya HDMI adını değiştirebilirsin"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(boneSecondary())
+        }, matchWrap(bottom = 22f))
 
         val grid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2090,18 +2389,18 @@ class MainActivity : Activity() {
                 clipToPadding = false
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    dp(146f)
+                    dp(130f)
                 ).apply { bottomMargin = dp(14f) }
             }
-            chunk.forEach { input ->
-                val card = buildInputCard(input, wide = false)
+            chunk.forEachIndexed { colIdx, input ->
+                val card = buildInputCard(input, wide = false, isLeftEdge = colIdx == 0)
                 if (firstTabContentView == null) firstTabContentView = card
                 row.addView(card)
             }
             repeat(cols - chunk.size) {
                 row.addView(View(this), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                    leftMargin = dp(6f)
-                    rightMargin = dp(6f)
+                    leftMargin = dp(7f)
+                    rightMargin = dp(7f)
                 })
             }
             grid.addView(row)
@@ -2110,66 +2409,188 @@ class MainActivity : Activity() {
         return col
     }
 
-    private fun buildInputCard(input: TvInputItem, wide: Boolean): View {
-        val accent = if (input.kind == TvInputKind.TUNER) GlassTheme.ACCENT_TEAL else GlassTheme.accentPrimary(isDark)
-        val glass = makeGlass(dpF(20f), dpF(4f), accent, strongGlass = true, cornerWash = true, drawFocusRing = false)
+    private fun buildInputCard(input: TvInputItem, wide: Boolean, isLeftEdge: Boolean = false): View {
+        val monoInk = bonePrimary()
+        val cardBg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (isDark) {
+                intArrayOf(0xEB22252E.toInt(), 0xEE151820.toInt(), 0xF20E1016.toInt())
+            } else {
+                intArrayOf(0xEEFFFFFF.toInt(), 0xEAEFF3FA.toInt(), 0xE6E4ECF6.toInt())
+            }
+        ).apply {
+            cornerRadius = dpF(14f)
+            setStroke(dp(1f), if (isDark) 0x1CF4F1EA else 0x26101D2E)
+        }
+
         val card = LinearLayout(this).apply {
+            tag = "input_${input.id}"
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = glass
+            background = cardBg
             isFocusable = true
             isClickable = true
+            isLongClickable = true
             setPadding(dp(22f), dp(16f), dp(22f), dp(16f))
             layoutParams = if (wide) {
                 LinearLayout.LayoutParams(dp(216f), dp(96f)).apply { rightMargin = dp(12f) }
             } else {
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                    leftMargin = dp(6f)
-                    rightMargin = dp(6f)
+                    leftMargin = dp(7f)
+                    rightMargin = dp(7f)
                 }
             }
         }
         val iconWrap = FrameLayout(this).apply {
             background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(GlassTheme.withAlpha(accent, if (isDark) 0.20f else 0.14f))
+                cornerRadius = dpF(12f)
+                setColor(if (isDark) 0x18F4F1EA else 0x16101D2E)
             }
         }
         iconWrap.addView(QuickIconView(
             this,
             if (input.kind == TvInputKind.TUNER) QuickIconView.IconType.TV else QuickIconView.IconType.HDMI
-        ).apply { setIconColor(accent) }, FrameLayout.LayoutParams(dp(if (wide) 22f else 28f), dp(if (wide) 22f else 28f), Gravity.CENTER))
-        card.addView(iconWrap, LinearLayout.LayoutParams(dp(if (wide) 44f else 54f), dp(if (wide) 44f else 54f)).apply {
+        ).apply { setIconColor(monoInk) }, FrameLayout.LayoutParams(dp(24f), dp(24f), Gravity.CENTER))
+        card.addView(iconWrap, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply {
             rightMargin = dp(16f)
         })
 
         val tCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val statusLabel = when {
+            input.kind == TvInputKind.TUNER -> "DAHİLİ TUNER"
+            input.isConnected -> "BAĞLI · HDMI ${input.hdmiNumber}"
+            input.hdmiNumber > 0 -> "HAZIR · HDMI ${input.hdmiNumber}"
+            else -> "GİRİŞ"
+        }
         tCol.addView(TextView(this).apply {
-            text = input.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wide) 14.5f else 18f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = fontMedium
+            text = statusLabel
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setTextColor(boneTertiary())
+            typeface = fontSemiBold
+            letterSpacing = 0.12f
         })
         tCol.addView(TextView(this).apply {
-            text = if (input.isConnected) "●  ${input.subLabel}" else input.subLabel
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wide) 11.5f else 12.5f)
-            setTextColor(if (input.isConnected) GlassTheme.ACCENT_GREEN else GlassTheme.inkTertiary(isDark))
+            text = input.label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextColor(bonePrimary())
+            typeface = fontSemiBold
             setPadding(0, dp(3f), 0, 0)
+        })
+        tCol.addView(TextView(this).apply {
+            text = input.subLabel
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(boneSecondary())
+            setPadding(0, dp(2f), 0, 0)
         })
         card.addView(tCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         card.setOnFocusChangeListener { v, hasFocus ->
-            glass.setFocusedState(hasFocus)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.04f, liftDp = 3f)
+            cardBg.setStroke(
+                dp(if (hasFocus) 1.5f else 1f),
+                if (hasFocus) (if (isDark) 0x80F4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
+            )
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.045f, liftDp = 3f)
             if (hasFocus) {
-                backdropView.setFocusAmbientColor(accent, 0.75f)
-                v.post { if (v.hasFocus()) elasticFocusOverlay.glideTo(v, rootFrame, dpF(20f), accent, isDark, dpF(3f)) }
+                elasticFocusOverlay.hide()
+            }
+        }
+        if (isLeftEdge) {
+            card.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    focusActiveRailTab()
+                    return@setOnKeyListener true
+                }
+                false
             }
         }
         card.setOnClickListener {
             if (!inputRepo.launchInput(input)) toast("${input.label} açılamadı")
         }
+        card.setOnLongClickListener {
+            showInputOptionsModal(input)
+            true
+        }
         return card
+    }
+
+    private fun showInputOptionsModal(input: TvInputItem) {
+        val monoIcon = if (isDark) 0xDCE8EEF8.toInt() else 0xCC1A2230.toInt()
+        val panel = makeModalPanel(390f)
+        panel.addView(TextView(this).apply {
+            text = input.label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+        }, matchWrap(bottom = 12f))
+
+        val moveBtn = makeModalButton("Taşı (Sıralamayı Değiştir)", QuickIconView.IconType.RIGHT, monoIcon) {
+            closeModal()
+            mainHandler.postDelayed({ enterReorderMode(input.id, ReorderKind.INPUT) }, 160L)
+        }
+        panel.addView(moveBtn)
+
+        panel.addView(makeModalButton("İsmi Değiştir", QuickIconView.IconType.INFO, monoIcon) {
+            closeModal()
+            mainHandler.postDelayed({ showRenameInputModal(input) }, 160L)
+        })
+
+        openModal(panel, moveBtn)
+    }
+
+    private fun showRenameInputModal(input: TvInputItem) {
+        val monoIcon = if (isDark) 0xDCE8EEF8.toInt() else 0xCC1A2230.toInt()
+        val panel = makeModalPanel(400f)
+        panel.addView(TextView(this).apply {
+            text = "${input.label} — İsim Değiştir"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+        }, matchWrap(bottom = 10f))
+
+        val edit = android.widget.EditText(this).apply {
+            setText(input.label)
+            hint = "Özel isim yaz (ör. Digiturk, PS5)"
+            setTextColor(bonePrimary())
+            setHintTextColor(boneTertiary())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setSingleLine(true)
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+            background = GradientDrawable().apply {
+                cornerRadius = dpF(12f)
+                setColor(if (isDark) 0x18F4F1EA else 0x80FFFFFF.toInt())
+                setStroke(dp(1.2f), if (isDark) 0x44F4F1EA else 0x33101D2E)
+            }
+        }
+        panel.addView(edit, matchWrap(bottom = 10f))
+
+        val saveBtn = makeModalButton("Kaydet", QuickIconView.IconType.RIGHT, monoIcon) {
+            val txt = edit.text?.toString()?.trim().orEmpty()
+            prefs.saveCustomInputLabel(input, txt)
+            closeModal()
+            reloadAppsAndInputsAsync()
+            toast("Giriş adı güncellendi")
+        }
+        panel.addView(saveBtn)
+
+        val presets = listOf("Digiturk", "PlayStation 5", "Apple TV", "Soundbar", "Bilgisayar")
+        presets.forEach { preset ->
+            panel.addView(makeModalButton(preset, QuickIconView.IconType.HDMI, monoIcon) {
+                prefs.saveCustomInputLabel(input, preset)
+                closeModal()
+                reloadAppsAndInputsAsync()
+                toast("Giriş adı: $preset")
+            })
+        }
+
+        panel.addView(makeModalButton("Varsayılana Döndür", QuickIconView.IconType.REFRESH, monoIcon) {
+            prefs.saveCustomInputLabel(input, "")
+            closeModal()
+            reloadAppsAndInputsAsync()
+            toast("Varsayılan giriş adına dönüldü")
+        })
+
+        openModal(panel, saveBtn)
     }
 
     private fun categorizeApp(app: AppItem): AppCategory {
@@ -2191,46 +2612,68 @@ class MainActivity : Activity() {
             setPadding(0, dp(4f), 0, 0)
         }
 
-        val allApps = (pinnedApps + otherApps).distinctBy { it.packageName }
+        val allApps = getOrderedAllApps()
         val filtered = when (activeAppFilter) {
             AppCategory.ALL -> allApps
             AppCategory.VIDEO -> allApps.filter { categorizeApp(it) == AppCategory.VIDEO }
             AppCategory.TOOLS -> allApps.filter { categorizeApp(it) == AppCategory.TOOLS }
         }
 
+        col.addView(TextView(this).apply {
+            text = "Uygulamalar"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+            includeFontPadding = false
+            setPadding(dp(2f), 0, 0, dp(10f))
+        }, matchWrap())
+
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(2f), 0, dp(2f), dp(12f))
+            setPadding(dp(2f), 0, dp(2f), dp(14f))
         }
-        AppCategory.values().forEach { cat ->
+        AppCategory.values().forEachIndexed { catIdx, cat ->
             val sel = cat == activeAppFilter
             val pillBg = GradientDrawable().apply {
-                cornerRadius = dpF(15f)
-                setColor(if (sel) (if (isDark) 0x26FFFFFF else 0xAAFFFFFF.toInt()) else Color.TRANSPARENT)
-                setStroke(dp(1f), if (sel) 0x44FFFFFF else 0x1AFFFFFF)
+                cornerRadius = dpF(8f)
+                setColor(if (sel) (if (isDark) 0x1CF4F1EA else 0x88FFFFFF.toInt()) else Color.TRANSPARENT)
             }
             val pill = TextView(this).apply {
                 text = cat.title
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTextColor(if (sel) GlassTheme.inkPrimary(isDark) else GlassTheme.inkSecondary(isDark))
-                typeface = fontMedium
+                setTextColor(if (sel) bonePrimary() else boneTertiary())
+                typeface = if (sel) fontSemiBold else fontMedium
                 background = pillBg
                 isFocusable = true
                 isClickable = true
-                setPadding(dp(15f), dp(7f), dp(15f), dp(7f))
+                setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { rightMargin = dp(8f) }
+                ).apply { rightMargin = dp(6f) }
             }
             pill.setOnFocusChangeListener { v, hasFocus ->
                 if (hasFocus) {
-                    v.post { if (v.hasFocus()) elasticFocusOverlay.glideTo(v, rootFrame, dpF(15f), GlassTheme.accentPrimary(isDark), isDark) }
+                    elasticFocusOverlay.hide()
+                    pillBg.setColor(if (isDark) 0x2AF4F1EA else 0xCCFFFFFF.toInt())
+                    (v as TextView).setTextColor(bonePrimary())
+                } else {
+                    pillBg.setColor(if (sel) (if (isDark) 0x1CF4F1EA else 0x88FFFFFF.toInt()) else Color.TRANSPARENT)
+                    (v as TextView).setTextColor(if (sel) bonePrimary() else boneTertiary())
                 }
-                GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.05f, liftDp = 1f)
+                GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.04f, liftDp = 1f)
+            }
+            if (catIdx == 0) {
+                pill.setOnKeyListener { _, keyCode, event ->
+                    if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        focusActiveRailTab()
+                        return@setOnKeyListener true
+                    }
+                    false
+                }
             }
             pill.setOnClickListener {
                 activeAppFilter = cat
@@ -2240,22 +2683,23 @@ class MainActivity : Activity() {
         }
         headerRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         headerRow.addView(TextView(this).apply {
-            text = "${filtered.size} uygulama · Düzenlemek veya gizlemek için OK basılı tut"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(GlassTheme.inkTertiary(isDark))
+            text = "${filtered.size} uygulama · Sıralamak için OK basılı tut"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(boneTertiary())
+            typeface = fontRegular
         })
         col.addView(headerRow, matchWrap())
 
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            clipChildren = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
         }
         val grid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(4f), dp(6f), dp(4f), dp(16f))
+            setPadding(dp(6f), dp(8f), dp(6f), dp(20f))
         }
 
         val cols = 5
@@ -2269,8 +2713,8 @@ class MainActivity : Activity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(12f) }
             }
-            chunk.forEach { app ->
-                val card = buildGridAppCard(app)
+            chunk.forEachIndexed { colIdx, app ->
+                val card = buildGridAppCard(app, isFirstCol = colIdx == 0)
                 if (firstTabContentView == null) firstTabContentView = card
                 row.addView(card)
             }
@@ -2287,18 +2731,28 @@ class MainActivity : Activity() {
         return col
     }
 
-    private fun buildGridAppCard(app: AppItem): View {
-        val glass = makeGlass(
-            cornerRadiusPx = dpF(18f),
-            shadowPadPx = dpF(4f),
-            accentColor = app.accentColor,
-            cornerWash = true,
-            drawFocusRing = false
-        )
+    private fun buildGridAppCard(app: AppItem, isFirstCol: Boolean): View {
+        val radius = dpF(12f)
+        val isMoving = reorderingKind == ReorderKind.GRID_APP && reorderingPkg == app.packageName
+        val bg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (isDark) {
+                intArrayOf(0xEB22252E.toInt(), 0xEE151820.toInt(), 0xF20E1016.toInt())
+            } else {
+                intArrayOf(0xEBFFFFFF.toInt(), 0xE6EFF3FA.toInt(), 0xE2E5ECF6.toInt())
+            }
+        ).apply {
+            cornerRadius = radius
+            setStroke(
+                dp(if (isMoving) 1.8f else 1f),
+                if (isMoving) 0xFFF4F1EA.toInt() else (if (isDark) 0x1AF4F1EA else 0x26101D2E)
+            )
+        }
         val col = LinearLayout(this).apply {
+            tag = "grid_${app.packageName}"
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = glass
+            background = bg
             isFocusable = true
             isClickable = true
             isLongClickable = true
@@ -2311,28 +2765,46 @@ class MainActivity : Activity() {
         col.addView(ImageView(this).apply {
             if (app.icon != null) setImageDrawable(app.icon)
             scaleType = ImageView.ScaleType.CENTER_CROP
-            outlineProvider = roundedOutline(dpF(11f))
+            outlineProvider = roundedOutline(dpF(10f))
             clipToOutline = true
         }, LinearLayout.LayoutParams(dp(40f), dp(40f)).apply { bottomMargin = dp(8f) })
         col.addView(TextView(this).apply {
             text = app.label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = fontMedium
+            setTextColor(bonePrimary())
+            typeface = fontSemiBold
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
         col.setOnFocusChangeListener { v, hasFocus ->
-            glass.setFocusedState(hasFocus)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.05f, liftDp = 3f)
+            bg.setStroke(
+                dp(if (isMoving) 1.8f else if (hasFocus) 1.3f else 1f),
+                if (isMoving || hasFocus) (if (isDark) 0x80F4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                else (if (isDark) 0x1AF4F1EA else 0x26101D2E)
+            )
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 3.5f)
             if (hasFocus) {
+                elasticFocusOverlay.hide()
                 backdropView.setFocusAmbientColor(app.accentColor, 0.75f)
-                v.post { if (v.hasFocus()) elasticFocusOverlay.glideTo(v, rootFrame, dpF(18f), app.accentColor, isDark, dpF(3f)) }
             }
         }
-        col.setOnClickListener { launchAndRecordApp(app) }
-        col.setOnLongClickListener { showAppOptionsModal(app); true }
+        if (isFirstCol) {
+            col.setOnKeyListener { _, keyCode, event ->
+                if (reorderingPkg == null && event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    focusActiveRailTab()
+                    return@setOnKeyListener true
+                }
+                false
+            }
+        }
+        col.setOnClickListener {
+            if (reorderingPkg != null) exitReorderMode() else launchAndRecordApp(app)
+        }
+        col.setOnLongClickListener {
+            showAppOptionsModal(app, fromGrid = true)
+            true
+        }
         return col
     }
 
@@ -2518,7 +2990,7 @@ class MainActivity : Activity() {
     private fun reloadAppsAndInputsAsync() {
         ioExecutor.execute {
             val (pinned, others) = appRepo.loadApps()
-            val inputs = inputRepo.loadInputs()
+            val inputs = applySavedInputOrderAndLabels(inputRepo.loadInputs())
             val wn = watchNextRepo.loadItems((pinned + others).distinctBy { it.packageName })
             mainHandler.post {
                 val hadFocus = currentFocus
@@ -2535,13 +3007,13 @@ class MainActivity : Activity() {
         val now = Date()
         val timeStr = clockFormat.format(now)
         stageClockText?.text = timeStr
-        stageDateText?.text = fullDateFormat.format(now).replaceFirstChar { it.uppercase(Locale("tr", "TR")) }
+        stageDateText?.text = fullDateFormat.format(now).uppercase(Locale("tr", "TR"))
         if (::ambientClockText.isInitialized) {
             ambientClockText.text = timeStr
             ambientDateText.text = fullDateYearFormat.format(now).replaceFirstChar { it.uppercase(Locale("tr", "TR")) }
         }
         val online = isNetworkConnected()
-        (wifiDotView.background as? GradientDrawable)?.setColor(
+        (wifiDotView?.background as? GradientDrawable)?.setColor(
             if (online) GlassTheme.ACCENT_GREEN else GlassTheme.ACCENT_RED
         )
     }
@@ -2576,7 +3048,7 @@ class MainActivity : Activity() {
         if (data == null) {
             stageWeatherIcon?.setCondition(2, true)
             stageTempText?.text = "--°"
-            stageCityText?.text = "Samsun, Atakum"
+            stageCityText?.text = "Atakum"
             stageRainText?.visibility = View.GONE
             if (::ambientWeatherIcon.isInitialized) {
                 ambientWeatherIcon.setCondition(2, true)
@@ -2590,7 +3062,7 @@ class MainActivity : Activity() {
 
         stageWeatherIcon?.setCondition(data.weatherCode, data.isDay)
         stageTempText?.text = "${data.temperatureC}°"
-        stageCityText?.text = "Samsun, Atakum · $desc"
+        stageCityText?.text = "Atakum"
         if (rainAlert != null) {
             stageRainText?.text = rainAlert
             stageRainText?.visibility = View.VISIBLE
@@ -2885,9 +3357,9 @@ class MainActivity : Activity() {
 
         leftCol.addView(TextView(this).apply {
             text = "Samsun, Atakum"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = fontSemiBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
         })
         val rainAlert = w?.upcomingRainAlert()
         leftCol.addView(TextView(this).apply {
@@ -3160,26 +3632,29 @@ class MainActivity : Activity() {
         openModal(panel, removeBtn)
     }
 
-    private fun showAppOptionsModal(app: AppItem) {
-        val monoIcon = if (isDark) 0xDCE8EEF8.toInt() else 0xCC1A2230.toInt()
+    private fun showAppOptionsModal(app: AppItem, fromGrid: Boolean = false) {
+        val monoIcon = if (isDark) 0xDCF4F1EA.toInt() else 0xCC1A2230.toInt()
         val panel = makeModalPanel(390f)
         panel.addView(TextView(this).apply {
             text = app.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = fontSemiBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }, matchWrap(bottom = 12f))
 
         val currentPins = pinnedApps.map { it.packageName }.toMutableList()
         val pinIndex = currentPins.indexOf(app.packageName)
+        val canMoveGrid = fromGrid && getOrderedAllApps().size > 1
+        val canMovePin = !fromGrid && pinIndex >= 0 && currentPins.size > 1
 
         val firstBtn: View
-        if (pinIndex >= 0 && currentPins.size > 1) {
+        if (canMoveGrid || canMovePin) {
+            val moveKind = if (canMoveGrid) ReorderKind.GRID_APP else ReorderKind.PINNED_APP
             val moveBtn = makeModalButton("Taşı (Sıralamayı Değiştir)", QuickIconView.IconType.RIGHT, monoIcon) {
                 closeModal()
-                mainHandler.postDelayed({ enterReorderMode(app.packageName) }, 160L)
+                mainHandler.postDelayed({ enterReorderMode(app.packageName, moveKind) }, 160L)
             }
             panel.addView(moveBtn)
             firstBtn = moveBtn
@@ -3197,9 +3672,13 @@ class MainActivity : Activity() {
             panel.addView(firstBtn)
         }
 
-        if (pinIndex >= 0 && currentPins.size > 1) {
-            panel.addView(makeModalButton("Favorilerden Çıkar", QuickIconView.IconType.STAR, monoIcon) {
-                currentPins.removeAt(pinIndex)
+        if (canMoveGrid || canMovePin) {
+            panel.addView(makeModalButton(
+                if (pinIndex >= 0) "Favorilerden Çıkar" else "Favorilere Sabitle",
+                QuickIconView.IconType.STAR,
+                monoIcon
+            ) {
+                if (pinIndex >= 0) currentPins.removeAt(pinIndex) else currentPins.add(app.packageName)
                 prefs.savePinnedPackages(currentPins)
                 closeModal()
                 reloadAppsAndInputsAsync()
@@ -3262,18 +3741,18 @@ class MainActivity : Activity() {
     }
 
     private fun showSettingsModal(initialFocusIndex: Int = 0) {
-        val radius = dpF(24f)
+        val radius = dpF(20f)
         val drawer = FrameLayout(this).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 if (isDark) {
-                    intArrayOf(0xEB232731.toInt(), 0xF2151820.toInt(), 0xF70D0F15.toInt())
+                    intArrayOf(0xF01C1F27.toInt(), 0xF512141B.toInt(), 0xFA0C0D12.toInt())
                 } else {
                     intArrayOf(0xF2FAFCFF.toInt(), 0xEEEDF2FA.toInt(), 0xEAE3EBF6.toInt())
                 }
             ).apply {
                 cornerRadius = radius
-                setStroke(dp(1.25f), if (isDark) 0x38FFFFFF else 0x3A101D2E)
+                setStroke(dp(1.25f), if (isDark) 0x2BF4F1EA else 0x3A101D2E)
             }
             elevation = dpF(22f)
             clipChildren = true
@@ -3284,7 +3763,7 @@ class MainActivity : Activity() {
         drawer.addView(object : View(this@MainActivity) {
             private val gPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 shader = GrainTexturePool.getShader()
-                alpha = if (isDark) 24 else 14
+                alpha = if (isDark) 22 else 14
             }
             private val cPath = android.graphics.Path()
             private val rF = android.graphics.RectF()
@@ -3310,7 +3789,7 @@ class MainActivity : Activity() {
             setPadding(dp(16f), dp(18f), dp(16f), dp(14f))
         }
 
-        // Header
+        // Header — Editorial Serif + v3.0 BeoCinema
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -3318,22 +3797,21 @@ class MainActivity : Activity() {
         }
         header.addView(TextView(this).apply {
             text = "Kontrol Merkezi"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
-            setTextColor(GlassTheme.inkPrimary(isDark))
-            typeface = fontSemiBold
-            letterSpacing = -0.01f
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19.5f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(TextView(this).apply {
-            text = "v2.7.0 · Canlı"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setTextColor(GlassTheme.inkTertiary(isDark))
+            text = "v3.0 · BeoCinema"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f)
+            setTextColor(boneTertiary())
             typeface = fontMedium
         })
         shell.addView(header)
 
         // Subtle header divider
         shell.addView(View(this).apply {
-            setBackgroundColor(if (isDark) 0x1AFFFFFF else 0x1E101D2E)
+            setBackgroundColor(if (isDark) 0x1AF4F1EA else 0x1E101D2E)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)).apply {
             bottomMargin = dp(10f)
         })
@@ -3351,18 +3829,19 @@ class MainActivity : Activity() {
         }
 
         val rows = mutableListOf<View>()
+        val monoValue = boneSecondary()
 
         fun addControlRow(
             label: String,
             initialValue: String,
-            valueColor: Int = if (isDark) 0xFFD0D9E8.toInt() else GlassTheme.ACCENT_AZURE,
+            valueColor: Int = monoValue,
             onStep: ((delta: Int, valueTv: TextView) -> Unit)? = null,
             onAction: (() -> Unit)? = null
         ): LinearLayout {
             val rowBg = GradientDrawable().apply {
-                cornerRadius = dpF(13f)
-                setColor(if (isDark) 0x10FFFFFF else 0x6EFFFFFF)
-                setStroke(dp(1f), if (isDark) 0x18FFFFFF else 0x20101D2E)
+                cornerRadius = dpF(11f)
+                setColor(if (isDark) 0x0DF4F1EA else 0x6EFFFFFF)
+                setStroke(dp(1f), if (isDark) 0x18F4F1EA else 0x20101D2E)
             }
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -3379,7 +3858,7 @@ class MainActivity : Activity() {
             val kTv = TextView(this).apply {
                 text = label
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
-                setTextColor(GlassTheme.inkPrimary(isDark))
+                setTextColor(bonePrimary())
                 typeface = fontMedium
                 includeFontPadding = false
                 maxLines = 1
@@ -3403,14 +3882,14 @@ class MainActivity : Activity() {
             // Crisp focus state with ZERO scaleX overflow so left/right borders never clip!
             row.setOnFocusChangeListener { _, hasFocus ->
                 if (hasFocus) {
-                    rowBg.setColor(if (isDark) 0x28FFFFFF else 0xF2FFFFFF.toInt())
-                    rowBg.setStroke(dp(1.9f), if (isDark) 0xF5FFFFFF.toInt() else GlassTheme.ACCENT_AZURE)
-                    kTv.setTextColor(if (isDark) Color.WHITE else GlassTheme.inkPrimary(false))
-                    if (onStep != null) vTv.setTextColor(if (isDark) Color.WHITE else GlassTheme.ACCENT_AZURE)
+                    rowBg.setColor(if (isDark) 0x24F4F1EA else 0xF2FFFFFF.toInt())
+                    rowBg.setStroke(dp(1.6f), if (isDark) 0xCCF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                    kTv.setTextColor(bonePrimary())
+                    vTv.setTextColor(bonePrimary())
                 } else {
-                    rowBg.setColor(if (isDark) 0x10FFFFFF else 0x6EFFFFFF)
-                    rowBg.setStroke(dp(1f), if (isDark) 0x18FFFFFF else 0x20101D2E)
-                    kTv.setTextColor(GlassTheme.inkPrimary(isDark))
+                    rowBg.setColor(if (isDark) 0x0DF4F1EA else 0x6EFFFFFF)
+                    rowBg.setStroke(dp(1f), if (isDark) 0x18F4F1EA else 0x20101D2E)
+                    kTv.setTextColor(bonePrimary())
                     vTv.setTextColor(valueColor)
                 }
             }
@@ -3565,18 +4044,17 @@ class MainActivity : Activity() {
             }
         )
 
-        // 6. Live Focus Sound Toggle
+        // 6. Live Focus Sound Toggle (Strict Monochrome)
         val soundInitial = prefs.isUiSoundEnabled()
         addControlRow(
             label = "Odak Sesi",
             initialValue = if (soundInitial) "Açık" else "Kapalı",
-            valueColor = if (soundInitial) GlassTheme.ACCENT_GREEN else GlassTheme.inkTertiary(isDark),
+            valueColor = monoValue,
             onStep = { _, tv ->
                 val next = !prefs.isUiSoundEnabled()
                 prefs.saveUiSoundEnabled(next)
                 soundEngine.enabled = next
                 tv.text = if (next) "Açık" else "Kapalı"
-                tv.setTextColor(if (next) GlassTheme.ACCENT_GREEN else GlassTheme.inkTertiary(isDark))
             }
         )
 
@@ -3594,7 +4072,17 @@ class MainActivity : Activity() {
             }
         )
 
-        // 8. Quick Actions
+        // 8. Custom HDMI 1 Name (Defaults to "Digiturk", editable anytime!)
+        val hdmi1 = tvInputs.firstOrNull {
+            it.kind == TvInputKind.HDMI && (it.id.contains("1") || it.label.equals("Digiturk", ignoreCase = true) || it.label.contains("HDMI 1", ignoreCase = true))
+        } ?: tvInputs.firstOrNull { it.kind == TvInputKind.HDMI }
+        if (hdmi1 != null) {
+            addControlRow("HDMI 1 Adı", "${hdmi1.label} ›") {
+                showRenameInputModal(hdmi1)
+            }
+        }
+
+        // 9. Quick Actions
         addControlRow("Bekleme Modu", "Başlat ›") {
             closeModal()
             mainHandler.postDelayed({ enterAmbientMode() }, 180L)
@@ -3606,12 +4094,12 @@ class MainActivity : Activity() {
             }
         }
 
-        // 9. Services & System
+        // 10. Services & System (Strict Monochrome — NO green checkmarks or colored status!)
         val globalVolActive = VolumeAccessibilityService.isRunning
         addControlRow(
             label = "Global Ses Barı",
-            initialValue = if (globalVolActive) "✓ Aktif" else "Aç ›",
-            valueColor = if (globalVolActive) GlassTheme.ACCENT_GREEN else GlassTheme.ACCENT_AMBER
+            initialValue = if (globalVolActive) "Aktif" else "Aç ›",
+            valueColor = monoValue
         ) {
             closeModal()
             openSystemIntent(Settings.ACTION_ACCESSIBILITY_SETTINGS, Settings.ACTION_SETTINGS)
@@ -3620,8 +4108,8 @@ class MainActivity : Activity() {
         val mediaTrackerActive = MediaSessionTrackerService.isRunning || MediaSessionTrackerService.isListenerEnabled(this)
         addControlRow(
             label = "İzleme İzleyici",
-            initialValue = if (mediaTrackerActive) "✓ Aktif" else "İzin ›",
-            valueColor = if (mediaTrackerActive) GlassTheme.ACCENT_GREEN else GlassTheme.ACCENT_AMBER
+            initialValue = if (mediaTrackerActive) "Aktif" else "İzin ›",
+            valueColor = monoValue
         ) {
             if (mediaTrackerActive) {
                 MediaSessionTrackerService.snapshotActiveSessions(this)
@@ -3635,7 +4123,7 @@ class MainActivity : Activity() {
 
         val hiddenCount = prefs.getHiddenPackages().size
         if (hiddenCount > 0) {
-            addControlRow("Gizli Uygulamalar", "Göster ($hiddenCount)", GlassTheme.ACCENT_TEAL) {
+            addControlRow("Gizli Uygulamalar", "Göster ($hiddenCount)", monoValue) {
                 prefs.unhideAllPackages()
                 closeModal()
                 reloadAppsAndInputsAsync()
@@ -3654,7 +4142,7 @@ class MainActivity : Activity() {
         }
 
         if (prefs.getMediaHistory().isNotEmpty()) {
-            addControlRow("İzleme Geçmişi", "Temizle", GlassTheme.ACCENT_AMBER) {
+            addControlRow("İzleme Geçmişi", "Temizle", monoValue) {
                 prefs.clearMediaHistory()
                 refreshWatchNextAsync()
                 toast("İzleme geçmişi temizlendi")
@@ -3662,7 +4150,7 @@ class MainActivity : Activity() {
             }
         }
 
-        addControlRow("Favori Sıralaması", "Sıfırla", GlassTheme.ACCENT_AMBER) {
+        addControlRow("Favori Sıralaması", "Sıfırla", monoValue) {
             prefs.resetPins()
             closeModal()
             reloadAppsAndInputsAsync()
@@ -3680,7 +4168,7 @@ class MainActivity : Activity() {
         shell.addView(TextView(this).apply {
             text = "▲▼ Gezin  ·  ◀▶ Canlı Değiştir  ·  Geri: Kapat"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f)
-            setTextColor(GlassTheme.inkTertiary(isDark))
+            setTextColor(boneTertiary())
             gravity = Gravity.CENTER
             setPadding(0, dp(8f), 0, 0)
         })
