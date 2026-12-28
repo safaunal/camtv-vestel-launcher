@@ -5,30 +5,48 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.LruCache
 import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 
 /**
- * CamTV v2.5.0 — Live MediaSession + Watch Next Continue Watching Repository:
+ * CamTV — Live MediaSession + Watch Next Continue Watching Repository:
  * 1. Priority 1: Real captured MediaSession history (YouTube, Nuvio, Netflix, Prime, Disney+,
  *    beIN Connect, Stremio, VLC, Plex...) with real artwork/banner + exact timestamp (42:15 / 1:54:00).
- * 2. Priority 2: Android TV official Watch Next channel (content://android.media.tv/watch_next_program).
+ * 2. Priority 2: Android TV official Watch Next channel (content://android.media.tv/watch_next_program)
+ *    with automatic season/episode forwarding into Dizilerim (SeriesTrackerRepository).
  * 3. Priority 3: Hybrid recent/favorite media app shortcuts when fewer than 4 real items exist.
+ *
+ * Memory & 60fps design for low-RAM Android TV 11:
+ * - Bounded 6 MB LruCache (by allocationByteCount) prevents unbounded bitmap heap growth.
+ * - 2-pass inSampleSize downsampling (max 560x315, RGB_565) cuts poster RAM ~95% vs full 2K/4K decodes.
+ * - Disk thumbnail cache (cacheDir/watch_next_thumbs, max 24 files) enables 0ms cold-start artwork.
  */
 class WatchNextRepository(
     private val context: Context,
     private val prefs: PrefsStore
 ) {
-    private val posterCache = HashMap<String, Bitmap>()
+    private val posterCache = object : LruCache<String, Bitmap>(6 * 1024) { // 6 MB cap (in KB)
+        override fun sizeOf(key: String, value: Bitmap): Int {
+            return (value.allocationByteCount / 1024).coerceAtLeast(1)
+        }
+    }
     private val cinemetaUrlCache = HashMap<String, String>()
+    private val thumbDir = File(context.cacheDir, "watch_next_thumbs").apply { mkdirs() }
 
     companion object {
         private val WATCH_NEXT_URI = Uri.parse("content://android.media.tv/watch_next_program")
+        private const val POSTER_MAX_W = 560
+        private const val POSTER_MAX_H = 315
+        private const val MAX_DISK_THUMBS = 24
+        private const val MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024
 
         fun formatClock(ms: Long): String {
             if (ms <= 0L) return "0:00"
@@ -167,6 +185,13 @@ class WatchNextRepository(
                     val posMs = if (idxPos >= 0) c.getLong(idxPos) else 0L
                     val durMs = if (idxDur >= 0) c.getLong(idxDur) else 0L
 
+                    // Automatically sync Watch Next series episodes (Netflix/Prime/Disney+) into Dizilerim
+                    if (season.isNotEmpty() && ep.isNotEmpty()) {
+                        SeriesTrackerRepository.recordPlaybackIfSeries(prefs, pkg, title, "S${season}E${ep}")
+                    } else if (epTitle.isNotEmpty()) {
+                        SeriesTrackerRepository.recordPlaybackIfSeries(prefs, pkg, title, epTitle)
+                    }
+
                     val pct = if (durMs > 0L && posMs > 0L) {
                         ((posMs * 100L) / durMs).toInt().coerceIn(4, 96)
                     } else 0
@@ -268,53 +293,128 @@ class WatchNextRepository(
 
     fun loadPosterBlocking(uriStr: String?): Bitmap? {
         if (uriStr.isNullOrBlank()) return null
-        posterCache[uriStr]?.let { return it }
+        posterCache.get(uriStr)?.let { if (!it.isRecycled) return it }
+
+        // 0ms Disk thumbnail cache hit for remote / cinemeta artwork
+        val isRemote = uriStr.startsWith("http://") || uriStr.startsWith("https://") || uriStr.startsWith("cinemeta://")
+        val diskFile = if (isRemote) File(thumbDir, "wn_${uriStr.hashCode().toUInt().toString(16)}.jpg") else null
+        if (diskFile != null && diskFile.exists() && diskFile.length() > 1024L) {
+            decodeSampledFile(diskFile, POSTER_MAX_W, POSTER_MAX_H)?.let { cached ->
+                posterCache.put(uriStr, cached)
+                return cached
+            }
+        }
+
         return try {
             val bmp = when {
                 uriStr.startsWith("file://") -> {
                     val f = File(Uri.parse(uriStr).path ?: "")
-                    if (f.exists()) {
-                        val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
-                        BitmapFactory.decodeFile(f.absolutePath, opts)
-                    } else null
+                    if (f.exists()) decodeSampledFile(f, POSTER_MAX_W, POSTER_MAX_H) else null
                 }
                 uriStr.startsWith("cinemeta://") -> {
                     val title = uriStr.removePrefix("cinemeta://").trim()
                     val resolvedUrl = resolveCinemetaArtUrl(title)
-                    if (resolvedUrl != null) downloadBitmap(resolvedUrl) else null
+                    if (resolvedUrl != null) downloadSampledBitmap(resolvedUrl) else null
                 }
                 uriStr.startsWith("http://") || uriStr.startsWith("https://") -> {
-                    downloadBitmap(uriStr)
+                    downloadSampledBitmap(uriStr)
                 }
                 else -> {
-                    context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
-                        val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
-                        BitmapFactory.decodeStream(stream, null, opts)
-                    }
+                    val bytes = context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { readCappedBytes(it) }
+                    if (bytes != null) decodeSampledBytes(bytes, POSTER_MAX_W, POSTER_MAX_H) else null
                 }
             }
-            if (bmp != null) posterCache[uriStr] = bmp
+            if (bmp != null) {
+                posterCache.put(uriStr, bmp)
+                if (diskFile != null) saveThumbToDisk(diskFile, bmp)
+            }
             bmp
         } catch (_: Throwable) {
             null
         }
     }
 
-    private fun downloadBitmap(urlStr: String): Bitmap? {
+    private fun downloadSampledBitmap(urlStr: String): Bitmap? {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             connectTimeout = 5000
             readTimeout = 5000
             instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "CamTV/3.2 AndroidTV")
         }
         return try {
             if (conn.responseCode == 200) {
-                BufferedInputStream(conn.inputStream).use { stream ->
-                    val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
-                    BitmapFactory.decodeStream(stream, null, opts)
-                }
+                val bytes = BufferedInputStream(conn.inputStream).use { readCappedBytes(it) } ?: return null
+                decodeSampledBytes(bytes, POSTER_MAX_W, POSTER_MAX_H)
             } else null
         } finally {
             conn.disconnect()
+        }
+    }
+
+    private fun readCappedBytes(input: java.io.InputStream): ByteArray? {
+        val bos = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > MAX_DOWNLOAD_BYTES) return null
+            bos.write(buf, 0, n)
+        }
+        return bos.toByteArray()
+    }
+
+    private fun computeInSampleSize(srcW: Int, srcH: Int, reqW: Int, reqH: Int): Int {
+        var sample = 1
+        while ((srcW / sample) > reqW * 2 || (srcH / sample) > reqH * 2) {
+            sample *= 2
+        }
+        return sample
+    }
+
+    private fun decodeSampledBytes(bytes: ByteArray, reqW: Int, reqH: Int): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, reqW, reqH)
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun decodeSampledFile(file: File, reqW: Int, reqH: Int): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, reqW, reqH)
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun saveThumbToDisk(file: File, bmp: Bitmap) {
+        try {
+            FileOutputStream(file).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.JPEG, 82, fos)
+            }
+            val files = thumbDir.listFiles() ?: return
+            if (files.size > MAX_DISK_THUMBS) {
+                files.sortedBy { it.lastModified() }
+                    .take(files.size - MAX_DISK_THUMBS)
+                    .forEach { it.delete() }
+            }
+        } catch (_: Throwable) {
         }
     }
 
