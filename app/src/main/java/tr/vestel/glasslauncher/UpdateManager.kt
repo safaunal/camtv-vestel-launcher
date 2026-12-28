@@ -163,17 +163,30 @@ class UpdateManager(private val context: Context) {
         }
     }
 
+    @Suppress("DEPRECATION")
     fun launchInstaller(): Boolean {
         val apkFile = File(context.cacheDir, ApkFileProvider.UPDATE_FILENAME)
         if (!apkFile.exists()) return false
+        val uri = ApkFileProvider.getUpdateUri()
+        try {
+            val installIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                data = uri
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                putExtra(Intent.EXTRA_RETURN_RESULT, false)
+            }
+            context.startActivity(installIntent)
+            return true
+        } catch (_: Throwable) {
+        }
         return try {
-            val uri = ApkFileProvider.getUpdateUri()
-            val intent = Intent(Intent.ACTION_VIEW).apply {
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(intent)
+            context.startActivity(viewIntent)
             true
         } catch (_: Throwable) {
             false

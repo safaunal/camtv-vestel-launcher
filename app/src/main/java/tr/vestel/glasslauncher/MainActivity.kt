@@ -89,8 +89,16 @@ class MainActivity : Activity() {
     // Top bar views
     private var wifiDotView: View? = null
     private val navTabViews = mutableMapOf<HomeTab, Pair<TextView, GradientDrawable>>()
+    private data class RailItemHolder(
+        val tab: HomeTab?,
+        val row: FrameLayout,
+        val pillar: View,
+        val sqBg: GradientDrawable,
+        val icon: QuickIconView
+    )
     private val railTabViews = mutableMapOf<HomeTab, Triple<FrameLayout, View, GradientDrawable>>()
     private val railIconViews = mutableMapOf<HomeTab, QuickIconView>()
+    private val railAllItems = mutableListOf<RailItemHolder>()
 
     // Editorial Stage views (BeoCinema v3.0 FOR_YOU tab)
     private var forYouScrollView: ScrollView? = null
@@ -1316,6 +1324,7 @@ class MainActivity : Activity() {
 
         railTabViews.clear()
         railIconViews.clear()
+        railAllItems.clear()
 
         fun makeRailItem(
             iconType: QuickIconView.IconType,
@@ -1359,27 +1368,18 @@ class MainActivity : Activity() {
             sq.addView(ic, FrameLayout.LayoutParams(dp(19f), dp(19f), Gravity.CENTER))
             row.addView(sq, FrameLayout.LayoutParams(dp(40f), dp(38f), Gravity.CENTER))
 
+            railAllItems.add(RailItemHolder(tab, row, pillar, sqBg, ic))
             if (tab != null) {
                 railTabViews[tab] = Triple(row, pillar, sqBg)
                 railIconViews[tab] = ic
             }
 
-            row.setOnFocusChangeListener { v, hasFocus ->
-                val isSel = tab != null && tab == activeTab
+            row.setOnFocusChangeListener { _, hasFocus ->
                 if (hasFocus) {
                     elasticFocusOverlay.hide()
-                    pillar.visibility = View.VISIBLE
-                    sqBg.setColor(if (isDark) 0x3AF4F1EA else 0x260A84FF)
-                    sqBg.setStroke(dp(1f), if (isDark) 0x4CF4F1EA else 0x550A84FF)
-                    ic.setIconColor(if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                    updateNavTabVisuals()
                 } else {
-                    pillar.visibility = if (isSel) View.VISIBLE else View.INVISIBLE
-                    sqBg.setColor(if (isSel) (if (isDark) 0x24F4F1EA else 0x180A84FF) else Color.TRANSPARENT)
-                    sqBg.setStroke(dp(1f), if (isSel) (if (isDark) 0x26F4F1EA else 0x220A84FF) else Color.TRANSPARENT)
-                    ic.setIconColor(
-                        if (isSel) bonePrimary()
-                        else (if (isDark) 0x58F4F1EA else 0x70101D2E)
-                    )
+                    mainHandler.post { updateNavTabVisuals() }
                 }
             }
 
@@ -1452,18 +1452,36 @@ class MainActivity : Activity() {
     }
 
     private fun updateNavTabVisuals() {
-        railTabViews.forEach { (tab, triple) ->
-            val (row, pillar, sqBg) = triple
-            val ic = railIconViews[tab]
-            val selected = tab == activeTab
-            if (!row.hasFocus()) {
-                pillar.visibility = if (selected) View.VISIBLE else View.INVISIBLE
-                sqBg.setColor(if (selected) (if (isDark) 0x24F4F1EA else 0x180A84FF) else Color.TRANSPARENT)
-                sqBg.setStroke(dp(1f), if (selected) (if (isDark) 0x26F4F1EA else 0x220A84FF) else Color.TRANSPARENT)
-                ic?.setIconColor(
-                    if (selected) bonePrimary()
-                    else (if (isDark) 0x58F4F1EA else 0x70101D2E)
-                )
+        val anyRailFocused = railAllItems.any { it.row.hasFocus() }
+        for (item in railAllItems) {
+            val focused = item.row.hasFocus()
+            val isSelected = item.tab != null && item.tab == activeTab
+            when {
+                focused -> {
+                    item.pillar.visibility = View.VISIBLE
+                    item.sqBg.setColor(if (isDark) 0x3AF4F1EA else 0x260A84FF)
+                    item.sqBg.setStroke(dp(1f), if (isDark) 0x4CF4F1EA else 0x550A84FF)
+                    item.icon.setIconColor(if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                }
+                !anyRailFocused && isSelected -> {
+                    item.pillar.visibility = View.VISIBLE
+                    item.sqBg.setColor(if (isDark) 0x24F4F1EA else 0x180A84FF)
+                    item.sqBg.setStroke(dp(1f), if (isDark) 0x26F4F1EA else 0x220A84FF)
+                    item.icon.setIconColor(bonePrimary())
+                }
+                anyRailFocused && isSelected -> {
+                    // While browsing other rail items, drop the competing white pillar so focus is crystal clear!
+                    item.pillar.visibility = View.INVISIBLE
+                    item.sqBg.setColor(if (isDark) 0x12F4F1EA else 0x0E0A84FF)
+                    item.sqBg.setStroke(dp(1f), Color.TRANSPARENT)
+                    item.icon.setIconColor(if (isDark) 0x8CF4F1EA.toInt() else 0x99101D2E.toInt())
+                }
+                else -> {
+                    item.pillar.visibility = View.INVISIBLE
+                    item.sqBg.setColor(Color.TRANSPARENT)
+                    item.sqBg.setStroke(dp(1f), Color.TRANSPARENT)
+                    item.icon.setIconColor(if (isDark) 0x58F4F1EA else 0x70101D2E)
+                }
             }
         }
     }
@@ -4601,11 +4619,6 @@ class MainActivity : Activity() {
         var downloading = false
         val installBtn = makeModalButton("İndir ve TV'ye Kur", QuickIconView.IconType.REFRESH, monoIcon) {
             if (downloading) return@makeModalButton
-            if (!updateManager.canInstallPackages()) {
-                toast("Önce CamTV için 'Bilinmeyen Uygulamaları Yükle' iznini aç")
-                updateManager.openInstallPermissionSettings()
-                return@makeModalButton
-            }
             downloading = true
             statusTv.text = "İndiriliyor... %0"
             ioExecutor.execute {
@@ -4618,7 +4631,8 @@ class MainActivity : Activity() {
                         statusTv.text = "Kurulum ekranı açılıyor..."
                         closeModal()
                         if (!updateManager.launchInstaller()) {
-                            toast("Kurulum ekranı açılamadı")
+                            toast("Kurulum başlatılamadı; Yükleme İzni Ayarları'nı kontrol et")
+                            updateManager.openInstallPermissionSettings()
                         }
                     } else {
                         statusTv.text = "İndirme başarısız, tekrar dene"
@@ -4628,6 +4642,9 @@ class MainActivity : Activity() {
             }
         }
         panel.addView(installBtn)
+        panel.addView(makeModalButton("Yükleme İzni Ayarları", QuickIconView.IconType.SETTINGS, monoIcon) {
+            updateManager.openInstallPermissionSettings()
+        })
         panel.addView(makeModalButton("Daha Sonra", QuickIconView.IconType.LEFT, monoIcon) { closeModal() })
         openModal(panel, installBtn)
     }
