@@ -26,7 +26,23 @@ class VolumeAccessibilityService : AccessibilityService() {
         var isRunning: Boolean = false
 
         @Volatile
+        var isHomeInForeground: Boolean = false
+
+        @Volatile
         var lastKeyInterceptMs: Long = 0L
+
+        @Volatile
+        var pendingColorShortcutId: String? = null
+
+        @Volatile
+        var pendingColorShortcutAtMs: Long = 0L
+
+        fun consumePendingColorShortcut(): String? {
+            val id = pendingColorShortcutId ?: return null
+            val age = SystemClock.uptimeMillis() - pendingColorShortcutAtMs
+            pendingColorShortcutId = null
+            return if (age in 0L..3500L) id else null
+        }
 
         private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
         private const val ACTION_STREAM_MUTE_CHANGED = "android.media.STREAM_MUTE_CHANGED_ACTION"
@@ -135,7 +151,10 @@ class VolumeAccessibilityService : AccessibilityService() {
         if (event == null) return false
         val code = event.keyCode
 
-        // Global Color-Key Shortcuts (instant <0.1ms lookup so InputDispatcher NEVER times out!)
+        // Global Color-Key Shortcuts:
+        // - If CamTV Home is in foreground, return false so MainActivity handles it directly.
+        // - If another app (YouTube/Nuvio/Netflix/HDMI 1) is open, use GLOBAL_ACTION_HOME trampoline
+        //   so MainActivity launches the target from the foreground (100% immune to Android 11 BAL!).
         val colorId = when (code) {
             KeyEvent.KEYCODE_PROG_RED -> "red"
             KeyEvent.KEYCODE_PROG_GREEN -> "green"
@@ -144,11 +163,16 @@ class VolumeAccessibilityService : AccessibilityService() {
             else -> null
         }
         if (colorId != null) {
+            if (isHomeInForeground) return false
             val saved = prefs.getColorKeyAction(colorId)
             val target = saved ?: cachedDefaultTargets[colorId].orEmpty()
             if (target.isBlank()) return false // Disabled -> let underlying app/TV handle it
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                mainHandler.post { launchGlobalShortcut(colorId, target) }
+                pendingColorShortcutId = colorId
+                pendingColorShortcutAtMs = SystemClock.uptimeMillis()
+                mainHandler.post {
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
             }
             return true
         }

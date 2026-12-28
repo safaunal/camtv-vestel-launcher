@@ -297,6 +297,12 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        VolumeAccessibilityService.isHomeInForeground = true
+        val pendingColor = VolumeAccessibilityService.consumePendingColorShortcut()
+        if (pendingColor != null) {
+            mainHandler.post { triggerColorKeyShortcut(pendingColor) }
+            return
+        }
         val prevDark = isDark
         val prevId = activePalette.id
         val prevOp = glassOpacity
@@ -324,6 +330,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        VolumeAccessibilityService.isHomeInForeground = false
         MediaSessionTrackerService.onActivePlaybackChanged = null
         nowPlayingEq?.setState(false, GlassTheme.ACCENT_GREEN)
         ambientKenBurnsAnim?.cancel()
@@ -347,6 +354,11 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        val pendingColor = VolumeAccessibilityService.consumePendingColorShortcut()
+        if (pendingColor != null) {
+            mainHandler.post { triggerColorKeyShortcut(pendingColor) }
+            return
+        }
         if (ambientOverlay.visibility == View.VISIBLE) {
             exitAmbientMode()
         }
