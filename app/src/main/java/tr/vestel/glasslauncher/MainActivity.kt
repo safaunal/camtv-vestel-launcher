@@ -404,7 +404,7 @@ class MainActivity : Activity() {
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
                         val cols = when (reorderingKind) {
-                            ReorderKind.INPUT -> 2
+                            ReorderKind.INPUT -> 3
                             ReorderKind.GRID_APP -> 5
                             else -> 0
                         }
@@ -416,7 +416,7 @@ class MainActivity : Activity() {
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         val cols = when (reorderingKind) {
-                            ReorderKind.INPUT -> 2
+                            ReorderKind.INPUT -> 3
                             ReorderKind.GRID_APP -> 5
                             else -> 0
                         }
@@ -2847,9 +2847,10 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
+            setPadding(dp(12f), dp(8f), dp(12f), dp(20f))
         }
 
-        val cols = 2
+        val cols = 3
         tvInputs.chunked(cols).forEach { chunk ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -2857,7 +2858,7 @@ class MainActivity : Activity() {
                 clipToPadding = false
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    dp(130f)
+                    dp(92f)
                 ).apply { bottomMargin = dp(14f) }
             }
             chunk.forEachIndexed { colIdx, input ->
@@ -2893,8 +2894,8 @@ class MainActivity : Activity() {
         ).apply {
             cornerRadius = dpF(14f)
             setStroke(
-                dp(if (isMovingThis) 1.9f else 1f),
-                if (isMovingThis) 0xFFF4F1EA.toInt() else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
+                dp(if (isMovingThis) 1.6f else 1f),
+                if (isMovingThis) 0xB8F4F1EA.toInt() else (if (isDark) 0x18F4F1EA else 0x24101D2E)
             )
         }
 
@@ -2905,7 +2906,7 @@ class MainActivity : Activity() {
             isClickable = true
             isLongClickable = true
             layoutParams = if (wide) {
-                LinearLayout.LayoutParams(dp(216f), dp(96f)).apply { rightMargin = dp(12f) }
+                LinearLayout.LayoutParams(dp(208f), dp(86f)).apply { rightMargin = dp(12f) }
             } else {
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                     leftMargin = dp(7f)
@@ -2927,20 +2928,20 @@ class MainActivity : Activity() {
         val rowInner = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(22f), dp(16f), dp(22f), dp(16f))
+            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
         }
         val iconWrap = FrameLayout(this).apply {
             background = GradientDrawable().apply {
-                cornerRadius = dpF(12f)
+                cornerRadius = dpF(11f)
                 setColor(if (isDark) 0x18F4F1EA else 0x16101D2E)
             }
         }
         iconWrap.addView(QuickIconView(
             this,
             if (input.kind == TvInputKind.TUNER) QuickIconView.IconType.TV else QuickIconView.IconType.HDMI
-        ).apply { setIconColor(monoInk) }, FrameLayout.LayoutParams(dp(24f), dp(24f), Gravity.CENTER))
-        rowInner.addView(iconWrap, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply {
-            rightMargin = dp(16f)
+        ).apply { setIconColor(monoInk) }, FrameLayout.LayoutParams(dp(20f), dp(20f), Gravity.CENTER))
+        rowInner.addView(iconWrap, LinearLayout.LayoutParams(dp(40f), dp(40f)).apply {
+            rightMargin = dp(13f)
         })
 
         val tCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -2952,22 +2953,28 @@ class MainActivity : Activity() {
         }
         tCol.addView(TextView(this).apply {
             text = statusLabel
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
             setTextColor(boneTertiary())
             typeface = fontSemiBold
             letterSpacing = 0.12f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         })
         tCol.addView(TextView(this).apply {
             text = input.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             setTextColor(bonePrimary())
             typeface = fontSemiBold
-            setPadding(0, dp(3f), 0, 0)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(2f), 0, 0)
         })
         tCol.addView(TextView(this).apply {
             text = input.subLabel
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(boneSecondary())
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(2f), 0, 0)
         })
         rowInner.addView(tCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -2985,8 +2992,8 @@ class MainActivity : Activity() {
         card.setOnFocusChangeListener { v, hasFocus ->
             if (isReorderActive) return@setOnFocusChangeListener
             kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
-            v.elevation = dpF(if (hasFocus) 18f else 2f)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.08f, liftDp = 6f)
+            v.elevation = dpF(if (hasFocus) 16f else 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 4f)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
             }
