@@ -38,7 +38,8 @@ class QuickIconView(
         HOME,
         MIC,
         EYE_OFF,
-        CLOCK
+        CLOCK,
+        SERIES
     }
 
     private var iconColor: Int = GlassTheme.INK_PRIMARY
@@ -276,6 +277,17 @@ class QuickIconView(
                 canvas.drawCircle(cx, cy, s * 0.32f, paint)
                 canvas.drawLine(cx, cy, cx, cy - s * 0.18f, paint)
                 canvas.drawLine(cx, cy, cx + s * 0.15f, cy + s * 0.07f, paint)
+            }
+            IconType.SERIES -> {
+                // Minimal architectural bookmark / series ribbon
+                path.reset()
+                path.moveTo(cx - s * 0.22f, cy - s * 0.32f)
+                path.lineTo(cx + s * 0.22f, cy - s * 0.32f)
+                path.lineTo(cx + s * 0.22f, cy + s * 0.32f)
+                path.lineTo(cx, cy + s * 0.16f)
+                path.lineTo(cx - s * 0.22f, cy + s * 0.32f)
+                path.close()
+                canvas.drawPath(path, paint)
             }
         }
     }

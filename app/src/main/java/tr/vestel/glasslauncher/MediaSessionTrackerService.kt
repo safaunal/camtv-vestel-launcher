@@ -230,6 +230,7 @@ class MediaSessionTrackerService : NotificationListenerService() {
                         updatedAtMs = capturedAt
                     )
                 )
+                SeriesTrackerRepository.recordPlaybackIfSeries(prefs, pkg, title, subtitle)
             }
         } catch (_: Throwable) {
         }

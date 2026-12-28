@@ -472,4 +472,105 @@ class PrefsStore(context: Context) {
     fun saveColorKeyAction(colorId: String, target: String) {
         prefs.edit().putString("color_key_$colorId", target).apply()
     }
+
+    // --- Tracked TV Series Persistence (v3.2.0: Dizilerim) ---
+    @Synchronized
+    fun getTrackedSeries(): List<TrackedSeries> {
+        return try {
+            val raw = prefs.getString("tracked_series_json", null) ?: return emptyList()
+            if (raw.isBlank()) return emptyList()
+            val arr = JSONArray(raw)
+            val out = mutableListOf<TrackedSeries>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id", "").trim()
+                val title = o.optString("title", "").trim()
+                if (id.isEmpty() || title.isEmpty()) continue
+                out.add(
+                    TrackedSeries(
+                        id = id,
+                        imdbId = o.optString("imdb", ""),
+                        title = title,
+                        posterUrl = o.optString("poster", ""),
+                        watchedSeason = o.optInt("ws", 1).coerceAtLeast(1),
+                        watchedEpisode = o.optInt("we", 1).coerceAtLeast(1),
+                        latestReleasedSeason = o.optInt("ls", 0).coerceAtLeast(0),
+                        latestReleasedEpisode = o.optInt("le", 0).coerceAtLeast(0),
+                        sourcePackage = o.optString("pkg", ""),
+                        lastWatchedMs = o.optLong("wm", 0L),
+                        lastCheckedMs = o.optLong("cm", 0L)
+                    )
+                )
+            }
+            out
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    fun saveTrackedSeries(list: List<TrackedSeries>) {
+        try {
+            val arr = JSONArray()
+            for (s in list.take(40)) {
+                arr.put(JSONObject().apply {
+                    put("id", s.id)
+                    put("imdb", s.imdbId)
+                    put("title", s.title)
+                    put("poster", s.posterUrl)
+                    put("ws", s.watchedSeason)
+                    put("we", s.watchedEpisode)
+                    put("ls", s.latestReleasedSeason)
+                    put("le", s.latestReleasedEpisode)
+                    put("pkg", s.sourcePackage)
+                    put("wm", s.lastWatchedMs)
+                    put("cm", s.lastCheckedMs)
+                })
+            }
+            prefs.edit().putString("tracked_series_json", arr.toString()).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    @Synchronized
+    fun upsertTrackedSeries(item: TrackedSeries) {
+        val current = getTrackedSeries().toMutableList()
+        val normTitle = item.title.trim().lowercase()
+        val idx = current.indexOfFirst {
+            (item.imdbId.isNotBlank() && it.imdbId == item.imdbId) ||
+                it.id == item.id ||
+                it.title.trim().lowercase() == normTitle
+        }
+        if (idx >= 0) {
+            val ex = current[idx]
+            val merged = ex.copy(
+                imdbId = item.imdbId.ifBlank { ex.imdbId },
+                title = item.title.ifBlank { ex.title },
+                posterUrl = item.posterUrl.ifBlank { ex.posterUrl },
+                watchedSeason = item.watchedSeason,
+                watchedEpisode = item.watchedEpisode,
+                latestReleasedSeason = maxOf(item.latestReleasedSeason, ex.latestReleasedSeason),
+                latestReleasedEpisode = if (item.latestReleasedSeason > ex.latestReleasedSeason) {
+                    item.latestReleasedEpisode
+                } else if (item.latestReleasedSeason == ex.latestReleasedSeason) {
+                    maxOf(item.latestReleasedEpisode, ex.latestReleasedEpisode)
+                } else {
+                    ex.latestReleasedEpisode
+                },
+                sourcePackage = item.sourcePackage.ifBlank { ex.sourcePackage },
+                lastWatchedMs = maxOf(item.lastWatchedMs, ex.lastWatchedMs),
+                lastCheckedMs = maxOf(item.lastCheckedMs, ex.lastCheckedMs)
+            )
+            current[idx] = merged
+        } else {
+            current.add(0, item)
+        }
+        saveTrackedSeries(current)
+    }
+
+    @Synchronized
+    fun removeTrackedSeries(id: String) {
+        val current = getTrackedSeries().filterNot { it.id == id }
+        saveTrackedSeries(current)
+    }
 }

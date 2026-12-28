@@ -195,6 +195,35 @@ data class CinemaBackdropItem(
     val kindLabel: String = "Film"
 )
 
+data class TrackedSeries(
+    val id: String,
+    val imdbId: String = "",
+    val title: String,
+    val posterUrl: String = "",
+    val watchedSeason: Int = 1,
+    val watchedEpisode: Int = 1,
+    val latestReleasedSeason: Int = 0,
+    val latestReleasedEpisode: Int = 0,
+    val sourcePackage: String = "",
+    val lastWatchedMs: Long = 0L,
+    val lastCheckedMs: Long = 0L
+) {
+    val hasNewSeason: Boolean
+        get() = latestReleasedSeason > watchedSeason && latestReleasedSeason > 0
+
+    val hasNewEpisode: Boolean
+        get() = !hasNewSeason && latestReleasedSeason == watchedSeason && latestReleasedEpisode > watchedEpisode
+
+    val hasUnwatchedUpdate: Boolean
+        get() = hasNewSeason || hasNewEpisode
+
+    fun statusBadge(): String = when {
+        hasNewSeason -> "YENİ SEZON · S$latestReleasedSeason"
+        hasNewEpisode -> "YENİ BÖLÜM · S${latestReleasedSeason}B${latestReleasedEpisode}"
+        else -> "S${watchedSeason}B${watchedEpisode} İZLENDİ"
+    }
+}
+
 enum class GlassPalette(
     val id: String,
     val title: String,

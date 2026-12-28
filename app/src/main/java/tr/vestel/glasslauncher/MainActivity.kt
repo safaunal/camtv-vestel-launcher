@@ -44,6 +44,7 @@ class MainActivity : Activity() {
 
     private enum class HomeTab(val title: String) {
         FOR_YOU("Senin İçin"),
+        SERIES("Dizilerim"),
         INPUTS("Girişler"),
         APPS("Uygulamalar")
     }
@@ -66,9 +67,12 @@ class MainActivity : Activity() {
     private lateinit var weatherRepo: WeatherRepository
     private lateinit var cinemaRepo: CinemaBackdropRepository
     private lateinit var watchNextRepo: WatchNextRepository
+    private lateinit var seriesRepo: SeriesTrackerRepository
     private lateinit var updateManager: UpdateManager
     private lateinit var soundEngine: UiSoundEngine
     private lateinit var audioManager: AudioManager
+    private var trackedSeries: List<TrackedSeries> = emptyList()
+    private var seriesBadgeDot: View? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -233,6 +237,7 @@ class MainActivity : Activity() {
         weatherRepo = WeatherRepository(prefs)
         cinemaRepo = CinemaBackdropRepository(this, prefs)
         watchNextRepo = WatchNextRepository(this, prefs)
+        seriesRepo = SeriesTrackerRepository(this, prefs)
         updateManager = UpdateManager(this)
         soundEngine = UiSoundEngine(this).apply { enabled = prefs.isUiSoundEnabled() }
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -242,6 +247,7 @@ class MainActivity : Activity() {
 
         currentWeather = weatherRepo.getCached()
         currentCinemaCaption = prefs.getBackdropCaption()
+        trackedSeries = seriesRepo.getSortedSeries()
 
         buildRootLayout()
         updateClockAndStatus()
@@ -250,6 +256,7 @@ class MainActivity : Activity() {
         reloadAppsAndInputsAsync()
         refreshWeatherAsync(silent = true)
         initCinemaBackdropAsync()
+        syncSeriesUpdatesAsync(force = false)
 
         val pkgFilter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
@@ -1387,12 +1394,31 @@ class MainActivity : Activity() {
             return row
         }
 
-        // Top flexible spacer so 3 core tabs sit gracefully centered vertically
+        // Top flexible spacer so 4 core tabs sit gracefully centered vertically
         col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
 
         col.addView(makeRailItem(QuickIconView.IconType.HOME, "Senin İçin", HomeTab.FOR_YOU) {
             switchTab(HomeTab.FOR_YOU, focusContent = true)
         })
+        val seriesRow = makeRailItem(QuickIconView.IconType.SERIES, "Dizilerim", HomeTab.SERIES) {
+            switchTab(HomeTab.SERIES, focusContent = true)
+        }
+        val dot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFFF4F1EA.toInt())
+            }
+            visibility = if (trackedSeries.any { it.hasUnwatchedUpdate }) View.VISIBLE else View.GONE
+        }
+        seriesBadgeDot = dot
+        seriesRow.addView(
+            dot,
+            FrameLayout.LayoutParams(dp(5.5f), dp(5.5f), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(8f)
+                rightMargin = dp(13f)
+            }
+        )
+        col.addView(seriesRow)
         col.addView(makeRailItem(QuickIconView.IconType.HDMI, "Girişler", HomeTab.INPUTS) {
             switchTab(HomeTab.INPUTS, focusContent = true)
         })
@@ -1569,6 +1595,7 @@ class MainActivity : Activity() {
 
         val contentView: View = when (activeTab) {
             HomeTab.FOR_YOU -> buildForYouTab()
+            HomeTab.SERIES -> buildSeriesTab()
             HomeTab.INPUTS -> buildInputsTab()
             HomeTab.APPS -> buildAppsTab()
         }
@@ -4110,7 +4137,7 @@ class MainActivity : Activity() {
             typeface = fontSerif
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(TextView(this).apply {
-            text = "v3.1 · BeoCinema"
+            text = "v3.2 · BeoCinema"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f)
             setTextColor(boneTertiary())
             typeface = fontMedium
@@ -4933,6 +4960,579 @@ class MainActivity : Activity() {
                 toast(msg)
             }
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // CamTV v3.2.0 — Dizilerim (Series Tracker & New Season / Episode Detector)
+    // -------------------------------------------------------------------------
+
+    private fun syncSeriesUpdatesAsync(force: Boolean) {
+        ioExecutor.execute {
+            val updated = seriesRepo.syncAllUpdatesBlocking(force = force)
+            mainHandler.post {
+                trackedSeries = updated
+                seriesBadgeDot?.visibility = if (updated.any { it.hasUnwatchedUpdate }) View.VISIBLE else View.GONE
+                if (activeTab == HomeTab.SERIES) {
+                    renderActiveTab(focusContent = false)
+                }
+                if (force) {
+                    val newCount = updated.count { it.hasUnwatchedUpdate }
+                    toast(
+                        if (newCount > 0) "$newCount dizide yeni sezon / bölüm bulundu"
+                        else "Tüm diziler kontrol edildi"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun buildSeriesTab(): View {
+        trackedSeries = seriesRepo.getSortedSeries()
+        seriesBadgeDot?.visibility = if (trackedSeries.any { it.hasUnwatchedUpdate }) View.VISIBLE else View.GONE
+
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(0, dp(4f), 0, 0)
+        }
+
+        // Top Header Row: Editorial Serif "Dizilerim" + "+ Dizi Ekle" & "Güncelle" buttons
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(2f), 0, dp(2f), dp(10f))
+        }
+        val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleBlock.addView(TextView(this).apply {
+            text = "Dizilerim"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+            includeFontPadding = false
+        })
+        val newUpdates = trackedSeries.count { it.hasUnwatchedUpdate }
+        val subLine = when {
+            trackedSeries.isEmpty() -> "İzlediğin diziler otomatik kaydedilir · Yeni sezon çıkınca uyarır"
+            newUpdates > 0 -> "${trackedSeries.size} dizi takipte · $newUpdates dizide yeni sezon / bölüm hazır"
+            else -> "${trackedSeries.size} dizi takipte · Güncellemek veya bölüm ilerletmek için tıkla"
+        }
+        titleBlock.addView(TextView(this).apply {
+            text = subLine
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(boneSecondary())
+            typeface = fontRegular
+            setPadding(0, dp(3f), 0, 0)
+        })
+        headerRow.addView(titleBlock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val addBtn = makeCompactPillButton("+ Dizi Ekle", null, bonePrimary()) {
+            showAddSeriesModal()
+        }
+        addBtn.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                focusActiveRailTab()
+                return@setOnKeyListener true
+            }
+            false
+        }
+        (addBtn.layoutParams as LinearLayout.LayoutParams).rightMargin = dp(8f)
+        headerRow.addView(addBtn)
+
+        val syncBtn = makeCompactPillButton("Kontrol Et", QuickIconView.IconType.REFRESH, bonePrimary()) {
+            toast("Yeni sezon ve bölümler kontrol ediliyor...")
+            syncSeriesUpdatesAsync(force = true)
+        }
+        headerRow.addView(syncBtn)
+        col.addView(headerRow, matchWrap(bottom = 10f))
+
+        if (trackedSeries.isEmpty()) {
+            val emptyBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    if (isDark) intArrayOf(0xCC1A1D26.toInt(), 0xD811131A.toInt())
+                    else intArrayOf(0xD8FFFFFF.toInt(), 0xD0EDF2FA.toInt())
+                ).apply {
+                    cornerRadius = dpF(16f)
+                    setStroke(dp(1f), if (isDark) 0x22F4F1EA else 0x22101D2E)
+                }
+                setPadding(dp(32f), dp(36f), dp(32f), dp(36f))
+            }
+            emptyBox.addView(TextView(this).apply {
+                text = "Henüz kayıtlı dizi yok"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                setTextColor(bonePrimary())
+                typeface = fontSerif
+            })
+            emptyBox.addView(TextView(this).apply {
+                text = "Nuvio, Netflix veya diğer uygulamalarda dizi izledikçe sezon ve bölüm otomatik buraya düşer.\nEskiden izlediğin dizileri de '+ Dizi Ekle' ile ekleyip yeni sezonlarını takip edebilirsin."
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextColor(boneSecondary())
+                gravity = Gravity.CENTER
+                setPadding(0, dp(8f), 0, dp(18f))
+            })
+            val bigAdd = makeCompactPillButton("+ İlk Dizini Ekle", null, bonePrimary()) {
+                showAddSeriesModal()
+            }
+            bigAdd.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    focusActiveRailTab()
+                    return@setOnKeyListener true
+                }
+                false
+            }
+            emptyBox.addView(bigAdd)
+            firstTabContentView = bigAdd
+            col.addView(emptyBox, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(18f) })
+            return col
+        }
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipChildren = true
+            clipToPadding = true
+        }
+        val grid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(4f), dp(8f), dp(4f), dp(22f))
+        }
+
+        val cols = 3
+        trackedSeries.chunked(cols).forEach { chunk ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                clipChildren = false
+                clipToPadding = false
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(146f)
+                ).apply { bottomMargin = dp(14f) }
+            }
+            chunk.forEachIndexed { colIdx, series ->
+                val card = buildSeriesCard(series, isLeftEdge = colIdx == 0)
+                if (firstTabContentView == null) firstTabContentView = card
+                row.addView(card)
+            }
+            repeat(cols - chunk.size) {
+                row.addView(View(this), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    leftMargin = dp(7f)
+                    rightMargin = dp(7f)
+                })
+            }
+            grid.addView(row)
+        }
+        scroll.addView(grid)
+        col.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        return col
+    }
+
+    private fun buildSeriesCard(series: TrackedSeries, isLeftEdge: Boolean): View {
+        val radius = dpF(13f)
+        val hasAlert = series.hasUnwatchedUpdate
+        val cardBg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (isDark) intArrayOf(0xEB22252E.toInt(), 0xEE14171F.toInt(), 0xF50D0F15.toInt())
+            else intArrayOf(0xEEFFFFFF.toInt(), 0xE8EEF3FA.toInt(), 0xE4E2EAF6.toInt())
+        ).apply {
+            cornerRadius = radius
+            setStroke(
+                dp(if (hasAlert) 1.35f else 1f),
+                if (hasAlert) (if (isDark) 0x8AF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
+            )
+        }
+
+        val card = FrameLayout(this).apply {
+            background = cardBg
+            isFocusable = true
+            isClickable = true
+            isLongClickable = true
+            clipChildren = true
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                leftMargin = dp(7f)
+                rightMargin = dp(7f)
+            }
+        }
+
+        if (series.posterUrl.isNotBlank()) {
+            val artWrap = FrameLayout(this).apply {
+                outlineProvider = roundedOutline(radius)
+                clipToOutline = true
+            }
+            val img = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+            artWrap.addView(img, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+            artWrap.addView(View(this).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(0x38080A10, 0xCC080A10.toInt(), 0xF2080A10.toInt())
+                )
+            }, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+            card.addView(artWrap, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+            ioExecutor.execute {
+                val bmp = seriesRepo.loadPosterBlocking(series.posterUrl, series.id)
+                if (bmp != null) {
+                    mainHandler.post { img.setImageBitmap(bmp) }
+                }
+            }
+        }
+
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+        }
+
+        // Top Status Badge (e.g. "YENİ SEZON · S3" or "S2B5 İZLENDİ")
+        val badgeTv = TextView(this).apply {
+            text = series.statusBadge()
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f)
+            setTextColor(if (hasAlert) 0xFF0B0C0F.toInt() else 0xDCF4F1EA.toInt())
+            typeface = fontSemiBold
+            letterSpacing = 0.08f
+            includeFontPadding = false
+            setPadding(dp(8f), dp(3.5f), dp(8f), dp(3.5f))
+            background = GradientDrawable().apply {
+                cornerRadius = dpF(8f)
+                setColor(if (hasAlert) 0xFFF4F1EA.toInt() else 0xB80B0C10.toInt())
+                if (!hasAlert) setStroke(dp(1f), 0x2BF4F1EA)
+            }
+        }
+        inner.addView(badgeTv, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        inner.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        inner.addView(TextView(this).apply {
+            text = series.title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            setTextColor(0xFFF4F1EA.toInt())
+            typeface = fontSemiBold
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+
+        val subMeta = if (series.latestReleasedSeason > 0) {
+            "Kaldığın: S${series.watchedSeason} · B${series.watchedEpisode}   ·   Güncel: S${series.latestReleasedSeason} · B${series.latestReleasedEpisode}"
+        } else {
+            "Kaldığın: ${series.watchedSeason}. Sezon ${series.watchedEpisode}. Bölüm"
+        }
+        inner.addView(TextView(this).apply {
+            text = subMeta
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.2f)
+            setTextColor(0xB8F4F1EA.toInt())
+            typeface = fontRegular
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(3f), 0, 0)
+        })
+
+        card.addView(inner, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        card.setOnFocusChangeListener { v, hasFocus ->
+            cardBg.setStroke(
+                dp(if (hasFocus) 1.7f else if (hasAlert) 1.35f else 1f),
+                if (hasFocus) 0xFFF4F1EA.toInt()
+                else if (hasAlert) 0x8AF4F1EA.toInt()
+                else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
+            )
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.055f, liftDp = 4f)
+            if (hasFocus) elasticFocusOverlay.hide()
+        }
+        if (isLeftEdge) {
+            card.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    focusActiveRailTab()
+                    return@setOnKeyListener true
+                }
+                false
+            }
+        }
+        card.setOnClickListener { showSeriesOptionsModal(series) }
+        card.setOnLongClickListener {
+            showSeriesOptionsModal(series)
+            true
+        }
+        return card
+    }
+
+    private fun showSeriesOptionsModal(series: TrackedSeries) {
+        val monoIcon = if (isDark) 0xDCF4F1EA.toInt() else 0xCC1A2230.toInt()
+        val panel = makeModalPanel(420f, padH = 22f, padV = 20f)
+
+        panel.addView(TextView(this).apply {
+            text = series.statusBadge()
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setTextColor(boneTertiary())
+            typeface = fontSemiBold
+            letterSpacing = 0.14f
+        }, matchWrap(bottom = 3f))
+
+        panel.addView(TextView(this).apply {
+            text = series.title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+        }, matchWrap(bottom = 12f))
+
+        val nextEpBtn = makeModalButton(
+            "Sonraki Bölümü İşaretle (S${series.watchedSeason} · B${series.watchedEpisode + 1})",
+            QuickIconView.IconType.PLUS,
+            monoIcon
+        ) {
+            prefs.upsertTrackedSeries(
+                series.copy(
+                    watchedEpisode = series.watchedEpisode + 1,
+                    lastWatchedMs = System.currentTimeMillis()
+                )
+            )
+            closeModal()
+            renderActiveTab(focusContent = true)
+            toast("${series.title} · S${series.watchedSeason}B${series.watchedEpisode + 1} işaretlendi")
+        }
+        panel.addView(nextEpBtn)
+
+        panel.addView(makeModalButton("Sezon / Bölüm Düzenle", QuickIconView.IconType.SETTINGS, monoIcon) {
+            showSeriesEpisodeEditorModal(series)
+        })
+
+        val srcApp = if (series.sourcePackage.isNotBlank()) {
+            (pinnedApps + otherApps).firstOrNull { it.packageName == series.sourcePackage }
+        } else {
+            (pinnedApps + otherApps).firstOrNull {
+                val s = (it.packageName + " " + it.label).lowercase(Locale.ROOT)
+                s.contains("nuvio") || s.contains("netflix")
+            }
+        }
+        if (srcApp != null) {
+            panel.addView(makeModalButton("${srcApp.label} Uygulamasını Aç", QuickIconView.IconType.RIGHT, monoIcon) {
+                closeModal()
+                launchAndRecordApp(srcApp)
+            })
+        }
+
+        panel.addView(makeModalButton("YouTube'da Fragman Ara", QuickIconView.IconType.MIC, monoIcon) {
+            closeModal()
+            openTrailerSearch(series.title)
+        })
+
+        panel.addView(makeModalButton("Takip Listesinden Kaldır", QuickIconView.IconType.TRASH, monoIcon) {
+            prefs.removeTrackedSeries(series.id)
+            closeModal()
+            renderActiveTab(focusContent = true)
+            toast("${series.title} kaldırıldı")
+        })
+
+        openModal(panel, nextEpBtn)
+    }
+
+    private fun showSeriesEpisodeEditorModal(series: TrackedSeries) {
+        val monoIcon = if (isDark) 0xDCF4F1EA.toInt() else 0xCC1A2230.toInt()
+        val panel = makeModalPanel(400f, padH = 22f, padV = 20f)
+        var sNum = series.watchedSeason
+        var eNum = series.watchedEpisode
+
+        panel.addView(TextView(this).apply {
+            text = "${series.title} · Kaldığın Yer"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+        }, matchWrap(bottom = 12f))
+
+        fun makeStepper(label: String, initial: Int, minVal: Int, maxVal: Int, onChange: (Int) -> Unit): View {
+            var cur = initial
+            val rowBg = GradientDrawable().apply {
+                cornerRadius = dpF(13f)
+                setColor(if (isDark) 0x11F4F1EA else 0x62FFFFFF)
+                setStroke(dp(1f), if (isDark) 0x1CF4F1EA else 0x20101D2E)
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = rowBg
+                isFocusable = true
+                isClickable = true
+                setPadding(dp(14f), dp(11f), dp(14f), dp(11f))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8f) }
+            }
+            val kTv = TextView(this).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(bonePrimary())
+                typeface = fontMedium
+            }
+            val vTv = TextView(this).apply {
+                text = "‹ $cur ›"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(bonePrimary())
+                typeface = fontSemiBold
+            }
+            row.addView(kTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(vTv)
+            row.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    rowBg.setColor(if (isDark) 0x28F4F1EA else 0xF0FFFFFF.toInt())
+                    rowBg.setStroke(dp(1.8f), if (isDark) 0xF0F4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                } else {
+                    rowBg.setColor(if (isDark) 0x11F4F1EA else 0x62FFFFFF)
+                    rowBg.setStroke(dp(1f), if (isDark) 0x1CF4F1EA else 0x20101D2E)
+                }
+            }
+            fun stepVal(d: Int) {
+                cur = (cur + d).coerceIn(minVal, maxVal)
+                vTv.text = "‹ $cur ›"
+                onChange(cur)
+            }
+            row.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> { soundEngine.playSelectClick(); stepVal(-1); return@setOnKeyListener true }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> { soundEngine.playSelectClick(); stepVal(1); return@setOnKeyListener true }
+                    }
+                }
+                false
+            }
+            row.setOnClickListener { soundEngine.playSelectClick(); stepVal(1) }
+            return row
+        }
+
+        val seasonRow = makeStepper("Sezon (◀ ▶)", sNum, 1, 40) { sNum = it }
+        val episodeRow = makeStepper("Bölüm (◀ ▶)", eNum, 1, 200) { eNum = it }
+        panel.addView(seasonRow)
+        panel.addView(episodeRow)
+
+        panel.addView(makeModalButton("Kaydet", QuickIconView.IconType.STAR, monoIcon) {
+            prefs.upsertTrackedSeries(
+                series.copy(
+                    watchedSeason = sNum,
+                    watchedEpisode = eNum,
+                    lastWatchedMs = System.currentTimeMillis()
+                )
+            )
+            closeModal()
+            renderActiveTab(focusContent = true)
+            toast("${series.title} · S${sNum}B${eNum} kaydedildi")
+            syncSeriesUpdatesAsync(force = false)
+        })
+
+        openModal(panel, seasonRow)
+    }
+
+    private fun showAddSeriesModal() {
+        val monoIcon = if (isDark) 0xDCF4F1EA.toInt() else 0xCC1A2230.toInt()
+        val panel = makeModalPanel(450f, padH = 22f, padV = 20f)
+        panel.addView(TextView(this).apply {
+            text = "Dizi Ekle"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+        }, matchWrap(bottom = 4f))
+        panel.addView(TextView(this).apply {
+            text = "Dizi adını yaz ve ara — yeni sezon çıkınca otomatik haber verir"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(boneSecondary())
+        }, matchWrap(bottom = 12f))
+
+        val inputField = android.widget.EditText(this).apply {
+            hint = "Örn: Severance, The Last of Us, Breaking Bad..."
+            setHintTextColor(boneTertiary())
+            setTextColor(bonePrimary())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = fontMedium
+            isSingleLine = true
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+            background = GradientDrawable().apply {
+                cornerRadius = dpF(12f)
+                setColor(if (isDark) 0x18F4F1EA else 0x80FFFFFF.toInt())
+                setStroke(dp(1.2f), if (isDark) 0x44F4F1EA else 0x33101D2E)
+            }
+        }
+        panel.addView(inputField, matchWrap(bottom = 10f))
+
+        val resultsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val searchBtn = makeModalButton("Cinemeta'da Ara", QuickIconView.IconType.REFRESH, monoIcon) {
+            val q = inputField.text?.toString()?.trim().orEmpty()
+            if (q.length < 2) {
+                toast("En az 2 harf yazmalısın")
+                return@makeModalButton
+            }
+            resultsBox.removeAllViews()
+            resultsBox.addView(TextView(this).apply {
+                text = "Aranıyor..."
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(boneSecondary())
+                setPadding(dp(4f), dp(6f), 0, dp(6f))
+            })
+            ioExecutor.execute {
+                val hits = seriesRepo.searchSeriesBlocking(q)
+                mainHandler.post {
+                    resultsBox.removeAllViews()
+                    if (hits.isEmpty()) {
+                        resultsBox.addView(makeModalButton("\"$q\" olarak doğrudan ekle", QuickIconView.IconType.PLUS, monoIcon) {
+                            val item = TrackedSeries(
+                                id = SeriesTrackerRepository.makeSlugId(q),
+                                title = q,
+                                watchedSeason = 1,
+                                watchedEpisode = 1,
+                                lastWatchedMs = System.currentTimeMillis()
+                            )
+                            prefs.upsertTrackedSeries(item)
+                            showSeriesEpisodeEditorModal(item)
+                        })
+                    } else {
+                        var firstHitBtn: View? = null
+                        hits.take(5).forEach { hit ->
+                            val label = if (hit.year.isNotBlank()) "${hit.title} (${hit.year})" else hit.title
+                            val b = makeModalButton(label, QuickIconView.IconType.PLUS, monoIcon) {
+                                val item = TrackedSeries(
+                                    id = hit.imdbId,
+                                    imdbId = hit.imdbId,
+                                    title = hit.title,
+                                    posterUrl = hit.posterUrl,
+                                    watchedSeason = 1,
+                                    watchedEpisode = 1,
+                                    lastWatchedMs = System.currentTimeMillis()
+                                )
+                                prefs.upsertTrackedSeries(item)
+                                showSeriesEpisodeEditorModal(item)
+                                syncSeriesUpdatesAsync(force = true)
+                            }
+                            if (firstHitBtn == null) firstHitBtn = b
+                            resultsBox.addView(b)
+                        }
+                        firstHitBtn?.requestFocus()
+                    }
+                }
+            }
+        }
+        panel.addView(searchBtn)
+        panel.addView(resultsBox, matchWrap(bottom = 4f))
+        openModal(panel, inputField)
     }
 
     // -------------------------------------------------------------------------
