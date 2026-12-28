@@ -1,0 +1,194 @@
+package tr.vestel.glasslauncher
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class ReleaseInfo(
+    val tagName: String,
+    val versionName: String,
+    val title: String,
+    val notes: String,
+    val apkUrl: String
+)
+
+/**
+ * Checks GitHub Releases for newer CamTV builds, downloads the signed APK into cacheDir,
+ * and hands it to Android TV's PackageInstaller (no phone / Bugjaeger required!).
+ */
+class UpdateManager(private val context: Context) {
+
+    companion object {
+        private const val LATEST_API =
+            "https://api.github.com/repos/safaunal/camtv-vestel-launcher/releases/latest"
+        private const val RAW_BASE =
+            "https://raw.githubusercontent.com/safaunal/camtv-vestel-launcher/v1.5/releases/"
+    }
+
+    fun getInstalledVersionName(): String {
+        return try {
+            val pi = context.packageManager.getPackageInfo(context.packageName, 0)
+            pi.versionName?.trim().orEmpty().ifEmpty { "3.1.0" }
+        } catch (_: Throwable) {
+            "3.1.0"
+        }
+    }
+
+    /** Returns Pair(ReleaseInfo, isNewerThanInstalled). ReleaseInfo is null on network error. */
+    fun checkLatestReleaseBlocking(): Pair<ReleaseInfo?, Boolean> {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(LATEST_API).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                instanceFollowRedirects = true
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "CamTV-Updater/${getInstalledVersionName()}")
+            }
+            if (conn.responseCode != 200) return Pair(null, false)
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val json = JSONObject(body)
+            val tag = json.optString("tag_name", "").trim()
+            if (tag.isEmpty()) return Pair(null, false)
+            val ver = tag.removePrefix("v").removePrefix("V").trim()
+            val title = json.optString("name", "CamTV $tag").trim()
+            val rawNotes = json.optString("body", "").trim()
+            val cleanNotes = rawNotes
+                .lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith("![") && !it.startsWith("### Doğrudan") && !it.startsWith("### Ekran") }
+                .map { it.removePrefix("## ").removePrefix("### ").replace("**", "") }
+                .take(7)
+                .joinToString("\n")
+            val apkUrl = "${RAW_BASE}CamTV-Vestel-Glass-$tag.apk"
+            val info = ReleaseInfo(tag, ver, title, cleanNotes, apkUrl)
+            Pair(info, isNewerVersion(ver, getInstalledVersionName()))
+        } catch (_: Throwable) {
+            Pair(null, false)
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    fun downloadApkBlocking(apkUrl: String, onProgress: (Int) -> Unit): File? {
+        var conn: HttpURLConnection? = null
+        val outFile = File(context.cacheDir, ApkFileProvider.UPDATE_FILENAME)
+        val tmpFile = File(context.cacheDir, "${ApkFileProvider.UPDATE_FILENAME}.tmp")
+        return try {
+            conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 12000
+                readTimeout = 20000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "CamTV-Updater/${getInstalledVersionName()}")
+            }
+            if (conn.responseCode != 200) return null
+            val totalLen = conn.contentLengthLong
+            BufferedInputStream(conn.inputStream).use { input ->
+                FileOutputStream(tmpFile).use { fos ->
+                    val buf = ByteArray(16384)
+                    var downloaded = 0L
+                    var lastPct = -1
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        fos.write(buf, 0, n)
+                        downloaded += n
+                        if (totalLen > 0L) {
+                            val pct = ((downloaded * 100L) / totalLen).toInt().coerceIn(0, 100)
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                onProgress(pct)
+                            }
+                        }
+                    }
+                    fos.flush()
+                }
+            }
+            // Verify basic APK/ZIP header (PK\x03\x04) & minimum size
+            if (tmpFile.length() < 100_000L) {
+                tmpFile.delete()
+                return null
+            }
+            val header = ByteArray(4)
+            tmpFile.inputStream().use { it.read(header) }
+            if (header[0] != 0x50.toByte() || header[1] != 0x4B.toByte()) {
+                tmpFile.delete()
+                return null
+            }
+            if (outFile.exists()) outFile.delete()
+            if (!tmpFile.renameTo(outFile)) {
+                tmpFile.copyTo(outFile, overwrite = true)
+                tmpFile.delete()
+            }
+            onProgress(100)
+            outFile
+        } catch (_: Throwable) {
+            tmpFile.delete()
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    fun canInstallPackages(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    fun openInstallPermissionSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            } catch (_: Throwable) {
+                try {
+                    context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    fun launchInstaller(): Boolean {
+        val apkFile = File(context.cacheDir, ApkFileProvider.UPDATE_FILENAME)
+        if (!apkFile.exists()) return false
+        return try {
+            val uri = ApkFileProvider.getUpdateUri()
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun isNewerVersion(remote: String, local: String): Boolean {
+        val r = remote.split(".").mapNotNull { it.toIntOrNull() }
+        val l = local.split(".").mapNotNull { it.toIntOrNull() }
+        val maxLen = maxOf(r.size, l.size)
+        for (i in 0 until maxLen) {
+            val rv = r.getOrElse(i) { 0 }
+            val lv = l.getOrElse(i) { 0 }
+            if (rv != lv) return rv > lv
+        }
+        return false
+    }
+}

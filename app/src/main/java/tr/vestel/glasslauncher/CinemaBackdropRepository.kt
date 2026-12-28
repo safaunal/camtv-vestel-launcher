@@ -39,6 +39,28 @@ class CinemaBackdropRepository(
         }
     }
 
+    fun getCurrentCinemaItem(): CinemaBackdropItem? {
+        val raw = prefs.getBackdropMetaJson() ?: return null
+        return try {
+            val o = JSONObject(raw)
+            val title = o.optString("title", "").trim()
+            if (title.isEmpty()) return null
+            CinemaBackdropItem(
+                id = o.optString("id", ""),
+                title = title,
+                year = o.optString("year", ""),
+                imageUrl = o.optString("img", ""),
+                imdbRating = o.optString("rating", ""),
+                runtime = o.optString("runtime", ""),
+                genres = o.optString("genres", ""),
+                description = o.optString("desc", ""),
+                kindLabel = o.optString("kind", "Film")
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     fun fetchNextBackdropBlocking(): Pair<Bitmap, String>? {
         if (catalogPool.isEmpty()) {
             refreshCatalogPoolBlocking()
@@ -56,8 +78,8 @@ class CinemaBackdropRepository(
             if (bytes != null && bytes.size > 8192) {
                 val bmp = decodeScaledBitmap(bytes, 1280, 720)
                 if (bmp != null && bmp.width >= 600 && bmp.height >= 320) {
-                    val caption = if (item.year.isNotBlank()) "${item.title} · ${item.year}" else item.title
-                    saveToCache(bmp, caption)
+                    val caption = if (item.year.isNotBlank()) "${item.title} (${item.year})" else item.title
+                    saveToCache(bmp, caption, item)
                     return Pair(bmp, caption)
                 }
             }
@@ -67,8 +89,8 @@ class CinemaBackdropRepository(
 
     private fun refreshCatalogPoolBlocking() {
         val merged = mutableListOf<CinemaBackdropItem>()
-        fetchCatalogEndpoint(MOVIES_URL, merged)
-        fetchCatalogEndpoint(SERIES_URL, merged)
+        fetchCatalogEndpoint(MOVIES_URL, "Film", merged)
+        fetchCatalogEndpoint(SERIES_URL, "Dizi", merged)
         if (merged.isNotEmpty()) {
             merged.shuffle()
             catalogPool = merged
@@ -76,7 +98,7 @@ class CinemaBackdropRepository(
         }
     }
 
-    private fun fetchCatalogEndpoint(endpoint: String, out: MutableList<CinemaBackdropItem>) {
+    private fun fetchCatalogEndpoint(endpoint: String, kindLabel: String, out: MutableList<CinemaBackdropItem>) {
         try {
             val raw = downloadBytes(endpoint, 7000)?.toString(Charsets.UTF_8) ?: return
             val root = JSONObject(raw)
@@ -87,12 +109,34 @@ class CinemaBackdropRepository(
                 val id = m.optString("id", "").trim()
                 val title = m.optString("name", "").trim()
                 val year = m.optString("releaseInfo", "").take(4).trim()
+                val rating = m.optString("imdbRating", "").trim()
+                val runtime = m.optString("runtime", "").trim()
+                val desc = m.optString("description", "").trim()
+                val genresList = mutableListOf<String>()
+                m.optJSONArray("genres")?.let { gArr ->
+                    for (gi in 0 until minOf(gArr.length(), 3)) {
+                        val g = gArr.optString(gi, "").trim()
+                        if (g.isNotEmpty()) genresList.add(g)
+                    }
+                }
                 var bg = m.optString("background", "").trim()
                 if (bg.isEmpty() && id.startsWith("tt")) {
                     bg = "https://images.metahub.space/background/medium/$id/img"
                 }
                 if (title.isNotEmpty() && bg.startsWith("http")) {
-                    out.add(CinemaBackdropItem(id, title, year, bg))
+                    out.add(
+                        CinemaBackdropItem(
+                            id = id,
+                            title = title,
+                            year = year,
+                            imageUrl = bg,
+                            imdbRating = rating,
+                            runtime = runtime,
+                            genres = genresList.joinToString(" · "),
+                            description = desc,
+                            kindLabel = kindLabel
+                        )
+                    )
                 }
             }
         } catch (_: Throwable) {
@@ -106,7 +150,7 @@ class CinemaBackdropRepository(
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "CamTV/2.3 AndroidTV")
+                setRequestProperty("User-Agent", "CamTV/3.1 AndroidTV")
             }
             if (conn.responseCode != 200) return null
             BufferedInputStream(conn.inputStream).use { input ->
@@ -147,12 +191,24 @@ class CinemaBackdropRepository(
         }
     }
 
-    private fun saveToCache(bmp: Bitmap, caption: String) {
+    private fun saveToCache(bmp: Bitmap, caption: String, item: CinemaBackdropItem) {
         try {
             FileOutputStream(cacheFile).use { fos ->
                 bmp.compress(Bitmap.CompressFormat.JPEG, 84, fos)
             }
             prefs.saveBackdropCaption(caption)
+            val meta = JSONObject().apply {
+                put("id", item.id)
+                put("title", item.title)
+                put("year", item.year)
+                put("img", item.imageUrl)
+                put("rating", item.imdbRating)
+                put("runtime", item.runtime)
+                put("genres", item.genres)
+                put("desc", item.description)
+                put("kind", item.kindLabel)
+            }
+            prefs.saveBackdropMetaJson(meta.toString())
         } catch (_: Throwable) {
         }
     }

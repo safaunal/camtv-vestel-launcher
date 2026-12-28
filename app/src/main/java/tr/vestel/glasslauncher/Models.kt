@@ -187,7 +187,12 @@ data class CinemaBackdropItem(
     val id: String,
     val title: String,
     val year: String,
-    val imageUrl: String
+    val imageUrl: String,
+    val imdbRating: String = "",
+    val runtime: String = "",
+    val genres: String = "",
+    val description: String = "",
+    val kindLabel: String = "Film"
 )
 
 enum class GlassPalette(

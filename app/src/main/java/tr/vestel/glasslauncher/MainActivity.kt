@@ -66,6 +66,7 @@ class MainActivity : Activity() {
     private lateinit var weatherRepo: WeatherRepository
     private lateinit var cinemaRepo: CinemaBackdropRepository
     private lateinit var watchNextRepo: WatchNextRepository
+    private lateinit var updateManager: UpdateManager
     private lateinit var soundEngine: UiSoundEngine
     private lateinit var audioManager: AudioManager
 
@@ -232,6 +233,7 @@ class MainActivity : Activity() {
         weatherRepo = WeatherRepository(prefs)
         cinemaRepo = CinemaBackdropRepository(this, prefs)
         watchNextRepo = WatchNextRepository(this, prefs)
+        updateManager = UpdateManager(this)
         soundEngine = UiSoundEngine(this).apply { enabled = prefs.isUiSoundEnabled() }
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -401,6 +403,38 @@ class MainActivity : Activity() {
                         soundEngine.playSelectClick()
                         exitReorderMode()
                         return true
+                    }
+                }
+            }
+            if (overlayHost.childCount == 0 && reorderingPkg == null && event.repeatCount == 0) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_PROG_RED -> {
+                        soundEngine.playSelectClick()
+                        triggerColorKeyShortcut("red")
+                        return true
+                    }
+                    KeyEvent.KEYCODE_PROG_GREEN -> {
+                        soundEngine.playSelectClick()
+                        triggerColorKeyShortcut("green")
+                        return true
+                    }
+                    KeyEvent.KEYCODE_PROG_YELLOW -> {
+                        soundEngine.playSelectClick()
+                        triggerColorKeyShortcut("yellow")
+                        return true
+                    }
+                    KeyEvent.KEYCODE_PROG_BLUE -> {
+                        soundEngine.playSelectClick()
+                        triggerColorKeyShortcut("blue")
+                        return true
+                    }
+                    KeyEvent.KEYCODE_INFO,
+                    KeyEvent.KEYCODE_GUIDE -> {
+                        if (activeTab == HomeTab.FOR_YOU && prefs.getBackdropMode() == BackdropMode.CINEMA) {
+                            soundEngine.playSelectClick()
+                            showCinemaDetailModal()
+                            return true
+                        }
                     }
                 }
             }
@@ -1688,10 +1722,17 @@ class MainActivity : Activity() {
         ))
         col.addView(topRow, matchWrap())
 
-        // Editorial Serif Hero Block (aligned strictly on left axis, ZERO dot!)
+        // Editorial Serif Hero Block (aligned strictly on left axis, ZERO dot! Clickable -> Film/Dizi Detay & Fragman)
+        val heroFocusBg = GradientDrawable().apply {
+            cornerRadius = dpF(12f)
+            setColor(Color.TRANSPARENT)
+        }
         val heroBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(12f), 0, dp(26f))
+            background = heroFocusBg
+            isFocusable = true
+            isClickable = true
+            setPadding(dp(8f), dp(10f), dp(14f), dp(14f))
         }
         heroKickerText = TextView(this).apply {
             text = "SİNEMA ARKA PLANI"
@@ -1724,8 +1765,47 @@ class MainActivity : Activity() {
             setPadding(0, dp(5f), 0, 0)
         }
         heroBlock.addView(heroSubText)
+        val heroDetailHint = TextView(this).apply {
+            text = "OK · Detay & Fragman ›"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextColor(bonePrimary())
+            typeface = fontSemiBold
+            alpha = 0f
+            setPadding(0, dp(5f), 0, 0)
+        }
+        heroBlock.addView(heroDetailHint)
+
+        heroBlock.setOnFocusChangeListener { v, hasFocus ->
+            if (hasFocus) {
+                elasticFocusOverlay.hide()
+                forYouScrollView?.smoothScrollTo(0, 0)
+                heroFocusBg.setColor(if (isDark) 0x1CF4F1EA else 0x26101D2E)
+                heroDetailHint.animate().alpha(0.85f).setDuration(160L).start()
+            } else {
+                heroFocusBg.setColor(Color.TRANSPARENT)
+                heroDetailHint.animate().alpha(0f).setDuration(140L).start()
+            }
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.015f, liftDp = 1f)
+        }
+        heroBlock.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    focusActiveRailTab()
+                    return@setOnKeyListener true
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) return@setOnKeyListener true
+            }
+            false
+        }
+        heroBlock.setOnClickListener { showCinemaDetailModal() }
         cinemaCaptionText = heroSubText
-        col.addView(heroBlock, matchWrap())
+        col.addView(heroBlock, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            leftMargin = -dp(8f)
+            bottomMargin = dp(10f)
+        })
 
         // Bottom Frameless Pure-Lift Favorite Apps Row
         val tilesScroll = makeHorizontalStrip()
@@ -4030,7 +4110,7 @@ class MainActivity : Activity() {
             typeface = fontSerif
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(TextView(this).apply {
-            text = "v3.0 · BeoCinema"
+            text = "v3.1 · BeoCinema"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f)
             setTextColor(boneTertiary())
             typeface = fontMedium
@@ -4310,6 +4390,18 @@ class MainActivity : Activity() {
             }
         }
 
+        // 8.5 Remote Color Key Shortcuts (v3.1.0: Red / Green / Yellow / Blue)
+        addControlRow("Renkli Tuş Kısayolları", "4 Tuş ›") {
+            showColorKeysModal()
+        }
+
+        // 8.6 One-Tap TV RAM & Background Booster (v3.1.0)
+        val ramRow = addControlRow("TV'yi Hızlandır", "${formatFreeRamLabel()} ›")
+        ramRow.setOnClickListener {
+            val vTv = (ramRow.getChildAt(1) as? TextView)
+            boostTvRamAsync(vTv)
+        }
+
         // 9. Quick Actions
         addControlRow("Bekleme Modu", "Başlat ›") {
             closeModal()
@@ -4317,9 +4409,17 @@ class MainActivity : Activity() {
         }
 
         if (prefs.getBackdropMode() == BackdropMode.CINEMA) {
+            addControlRow("Afiş Detayı & Fragman", "İncele ›") {
+                showCinemaDetailModal()
+            }
             addControlRow("Yeni Film/Dizi Afişi", "Getir ›") {
                 fetchNextCinemaBackdropAsync(silent = false)
             }
+        }
+
+        // 9.5 In-App GitHub Updater (v3.1.0: No phone / Bugjaeger needed!)
+        addControlRow("Güncelleme Kontrol Et", "v${updateManager.getInstalledVersionName()} ›") {
+            checkForUpdateAndShowModal()
         }
 
         // 10. Services & System (Strict Monochrome — NO green checkmarks or colored status!)
@@ -4408,6 +4508,431 @@ class MainActivity : Activity() {
 
         val targetFocus = rows.getOrNull(initialFocusIndex.coerceIn(0, (rows.size - 1).coerceAtLeast(0)))
         openRightDrawerModal(drawer, widthDp = 384f, initialFocus = targetFocus)
+    }
+
+    // -------------------------------------------------------------------------
+    // CamTV v3.1.0 — In-App Updater, Color Key Shortcuts, Cinema Detail & RAM Booster
+    // -------------------------------------------------------------------------
+
+    private fun checkForUpdateAndShowModal() {
+        toast("GitHub güncellemeleri kontrol ediliyor...")
+        ioExecutor.execute {
+            val (info, isNewer) = updateManager.checkLatestReleaseBlocking()
+            mainHandler.post {
+                if (info == null) {
+                    toast("Güncelleme kontrolü başarısız (interneti kontrol et)")
+                } else if (!isNewer) {
+                    toast("CamTV güncel (v${updateManager.getInstalledVersionName()})")
+                } else {
+                    showUpdateAvailableModal(info)
+                }
+            }
+        }
+    }
+
+    private fun showUpdateAvailableModal(info: ReleaseInfo) {
+        val monoIcon = if (isDark) 0xDCF4F1EA.toInt() else 0xCC1A2230.toInt()
+        val panel = makeModalPanel(450f, padH = 24f, padV = 22f)
+
+        panel.addView(TextView(this).apply {
+            text = "YENİ SÜRÜM HAZIR"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setTextColor(boneTertiary())
+            typeface = fontSemiBold
+            letterSpacing = 0.16f
+        }, matchWrap(bottom = 3f))
+
+        panel.addView(TextView(this).apply {
+            text = info.title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+        }, matchWrap(bottom = 8f))
+
+        if (info.notes.isNotBlank()) {
+            panel.addView(TextView(this).apply {
+                text = info.notes
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(boneSecondary())
+                typeface = fontRegular
+                setLineSpacing(dpF(3f), 1f)
+            }, matchWrap(bottom = 14f))
+        }
+
+        val statusTv = TextView(this).apply {
+            text = "Mevcut: v${updateManager.getInstalledVersionName()}  →  Yeni: ${info.tagName}"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(boneTertiary())
+            typeface = fontMedium
+        }
+        panel.addView(statusTv, matchWrap(bottom = 12f))
+
+        var downloading = false
+        val installBtn = makeModalButton("İndir ve TV'ye Kur", QuickIconView.IconType.REFRESH, monoIcon) {
+            if (downloading) return@makeModalButton
+            if (!updateManager.canInstallPackages()) {
+                toast("Önce CamTV için 'Bilinmeyen Uygulamaları Yükle' iznini aç")
+                updateManager.openInstallPermissionSettings()
+                return@makeModalButton
+            }
+            downloading = true
+            statusTv.text = "İndiriliyor... %0"
+            ioExecutor.execute {
+                val file = updateManager.downloadApkBlocking(info.apkUrl) { pct ->
+                    mainHandler.post { statusTv.text = "İndiriliyor... %$pct" }
+                }
+                mainHandler.post {
+                    downloading = false
+                    if (file != null) {
+                        statusTv.text = "Kurulum ekranı açılıyor..."
+                        closeModal()
+                        if (!updateManager.launchInstaller()) {
+                            toast("Kurulum ekranı açılamadı")
+                        }
+                    } else {
+                        statusTv.text = "İndirme başarısız, tekrar dene"
+                        toast("APK indirilemedi")
+                    }
+                }
+            }
+        }
+        panel.addView(installBtn)
+        panel.addView(makeModalButton("Daha Sonra", QuickIconView.IconType.LEFT, monoIcon) { closeModal() })
+        openModal(panel, installBtn)
+    }
+
+    private fun defaultColorKeyTarget(colorId: String): String {
+        val all = (pinnedApps + otherApps).distinctBy { it.packageName }
+        fun findApp(vararg keys: String): String {
+            val m = all.firstOrNull { a ->
+                val s = (a.packageName + " " + a.label).lowercase(Locale.ROOT)
+                keys.any { s.contains(it) }
+            }
+            return if (m != null) "app:${m.packageName}" else ""
+        }
+        return when (colorId) {
+            "red" -> findApp("youtube")
+            "green" -> findApp("nuvio")
+            "yellow" -> {
+                val hdmi1 = tvInputs.firstOrNull { it.kind == TvInputKind.HDMI && it.hdmiNumber == 1 }
+                    ?: tvInputs.firstOrNull { it.kind == TvInputKind.HDMI }
+                if (hdmi1 != null) "input:${hdmi1.id}" else ""
+            }
+            "blue" -> findApp("bein", "digiturk", "netflix")
+            else -> ""
+        }
+    }
+
+    private fun resolveColorKeyTarget(colorId: String): String {
+        val saved = prefs.getColorKeyAction(colorId)
+        return saved ?: defaultColorKeyTarget(colorId)
+    }
+
+    private fun describeColorKeyTarget(target: String): String {
+        if (target.isBlank()) return "Kapalı"
+        if (target.startsWith("app:")) {
+            val pkg = target.removePrefix("app:")
+            val app = (pinnedApps + otherApps).firstOrNull { it.packageName == pkg }
+            return app?.label ?: "Uygulama"
+        }
+        if (target.startsWith("input:")) {
+            val id = target.removePrefix("input:")
+            val inp = tvInputs.firstOrNull { it.id == id }
+            return inp?.label ?: "Giriş"
+        }
+        return "Kapalı"
+    }
+
+    private fun triggerColorKeyShortcut(colorId: String) {
+        val target = resolveColorKeyTarget(colorId)
+        val colorName = when (colorId) {
+            "red" -> "Kırmızı"
+            "green" -> "Yeşil"
+            "yellow" -> "Sarı"
+            else -> "Mavi"
+        }
+        if (target.isBlank()) {
+            toast("$colorName tuşu atanmadı (Kontrol Merkezi'nden ayarlanabilir)")
+            return
+        }
+        if (target.startsWith("app:")) {
+            val pkg = target.removePrefix("app:")
+            val app = (pinnedApps + otherApps).firstOrNull { it.packageName == pkg }
+            if (app != null) {
+                toast("$colorName Kısayol · ${app.label}")
+                launchAndRecordApp(app)
+            } else {
+                toast("Atanan uygulama bulunamadı")
+            }
+        } else if (target.startsWith("input:")) {
+            val id = target.removePrefix("input:")
+            val inp = tvInputs.firstOrNull { it.id == id }
+            if (inp != null) {
+                toast("$colorName Kısayol · ${inp.label}")
+                if (!inputRepo.launchInput(inp)) toast("${inp.label} açılamadı")
+            } else {
+                toast("Atanan giriş bulunamadı")
+            }
+        }
+    }
+
+    private fun showColorKeysModal() {
+        val panel = makeModalPanel(430f, padH = 22f, padV = 20f)
+        panel.addView(TextView(this).apply {
+            text = "Renkli Tuş Kısayolları"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+        }, matchWrap(bottom = 4f))
+        panel.addView(TextView(this).apply {
+            text = "Kumandadaki renkli tuşlara tek tıkla uygulama veya giriş ata"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(boneSecondary())
+        }, matchWrap(bottom = 14f))
+
+        val defs = listOf(
+            Triple("red", "Kırmızı Tuş", 0xFFD94A4A.toInt()),
+            Triple("green", "Yeşil Tuş", 0xFF42A86B.toInt()),
+            Triple("yellow", "Sarı Tuş", 0xFFD9B23B.toInt()),
+            Triple("blue", "Mavi Tuş", 0xFF4A86D9.toInt())
+        )
+        var firstRow: View? = null
+        defs.forEach { (id, label, dotColor) ->
+            val currentDesc = describeColorKeyTarget(resolveColorKeyTarget(id))
+            val rowBg = GradientDrawable().apply {
+                cornerRadius = dpF(13f)
+                setColor(if (isDark) 0x11F4F1EA else 0x62FFFFFF)
+                setStroke(dp(1f), if (isDark) 0x1CF4F1EA else 0x20101D2E)
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = rowBg
+                isFocusable = true
+                isClickable = true
+                setPadding(dp(14f), dp(11f), dp(14f), dp(11f))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(7f) }
+            }
+            row.addView(View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(dotColor)
+                }
+            }, LinearLayout.LayoutParams(dp(10f), dp(10f)).apply { rightMargin = dp(11f) })
+            row.addView(TextView(this).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(bonePrimary())
+                typeface = fontMedium
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(TextView(this).apply {
+                text = "$currentDesc ›"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(boneSecondary())
+                typeface = fontSemiBold
+            })
+            row.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    rowBg.setColor(if (isDark) 0x26F4F1EA else 0xF0FFFFFF.toInt())
+                    rowBg.setStroke(dp(1.7f), if (isDark) 0xDCF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                } else {
+                    rowBg.setColor(if (isDark) 0x11F4F1EA else 0x62FFFFFF)
+                    rowBg.setStroke(dp(1f), if (isDark) 0x1CF4F1EA else 0x20101D2E)
+                }
+            }
+            row.setOnClickListener { showColorKeyPickerModal(id, label) }
+            if (firstRow == null) firstRow = row
+            panel.addView(row)
+        }
+        panel.addView(makeModalButton("Geri", QuickIconView.IconType.LEFT, bonePrimary()) {
+            showSettingsModal()
+        })
+        openModal(panel, firstRow)
+    }
+
+    private fun showColorKeyPickerModal(colorId: String, colorLabel: String) {
+        val monoIcon = if (isDark) 0xDCF4F1EA.toInt() else 0xCC1A2230.toInt()
+        val panel = makeModalPanel(420f, padH = 22f, padV = 18f)
+        panel.addView(TextView(this).apply {
+            text = "$colorLabel · Hedef Seç"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+        }, matchWrap(bottom = 10f))
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipChildren = true
+            clipToPadding = true
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var firstBtn: View? = null
+
+        fun addPick(title: String, target: String) {
+            val b = makeModalButton(title, null, monoIcon) {
+                prefs.saveColorKeyAction(colorId, target)
+                toast("$colorLabel → $title")
+                showColorKeysModal()
+            }
+            if (firstBtn == null) firstBtn = b
+            list.addView(b)
+        }
+
+        addPick("Kapalı (Atama Yok)", "")
+        tvInputs.forEach { inp ->
+            addPick("Giriş · ${inp.label}", "input:${inp.id}")
+        }
+        getOrderedAllApps().forEach { app ->
+            addPick(app.label, "app:${app.packageName}")
+        }
+
+        scroll.addView(list)
+        panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(290f)))
+        openModal(panel, firstBtn)
+    }
+
+    private fun showCinemaDetailModal() {
+        val monoIcon = if (isDark) 0xDCF4F1EA.toInt() else 0xCC1A2230.toInt()
+        val item = cinemaRepo.getCurrentCinemaItem()
+        val (fallbackTitle, _) = parseCinemaTitleAndSub()
+        val title = item?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
+
+        val panel = makeModalPanel(490f, padH = 24f, padV = 22f)
+        val kickerParts = listOfNotNull(
+            item?.kindLabel?.uppercase(Locale("tr", "TR")),
+            item?.year?.takeIf { it.isNotBlank() },
+            item?.imdbRating?.takeIf { it.isNotBlank() }?.let { "IMDb ★ $it" },
+            item?.runtime?.takeIf { it.isNotBlank() }
+        )
+        panel.addView(TextView(this).apply {
+            text = if (kickerParts.isNotEmpty()) kickerParts.joinToString("  ·  ") else "SİNEMA ARKA PLANI"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextColor(boneTertiary())
+            typeface = fontSemiBold
+            letterSpacing = 0.14f
+        }, matchWrap(bottom = 4f))
+
+        panel.addView(TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+        }, matchWrap(bottom = 4f))
+
+        if (!item?.genres.isNullOrBlank()) {
+            panel.addView(TextView(this).apply {
+                text = item!!.genres
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(boneSecondary())
+                typeface = fontMedium
+            }, matchWrap(bottom = 10f))
+        }
+
+        val descText = item?.description?.takeIf { it.isNotBlank() }
+            ?: "Bu yapım hakkında özet bilgisi henüz önbellekte yok. Yeni bir afiş getirerek güncel IMDb detaylarını görebilirsin."
+        panel.addView(TextView(this).apply {
+            text = descText
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
+            setTextColor(boneSecondary())
+            typeface = fontRegular
+            maxLines = 5
+            ellipsize = TextUtils.TruncateAt.END
+            setLineSpacing(dpF(3.5f), 1f)
+        }, matchWrap(bottom = 16f))
+
+        val trailerBtn = makeModalButton("YouTube'da Fragman Ara", QuickIconView.IconType.MIC, monoIcon) {
+            closeModal()
+            openTrailerSearch(title)
+        }
+        panel.addView(trailerBtn)
+
+        panel.addView(makeModalButton("Sonraki Film / Dizi Afişi", QuickIconView.IconType.REFRESH, monoIcon) {
+            closeModal()
+            fetchNextCinemaBackdropAsync(silent = false)
+        })
+
+        openModal(panel, trailerBtn)
+    }
+
+    private fun openTrailerSearch(title: String) {
+        val query = Uri.encode("$title official trailer")
+        val ytUrl = Uri.parse("https://www.youtube.com/results?search_query=$query")
+        val ytPkgs = listOf("com.google.android.youtube.tv", "com.liskovsoft.smarttubetv.beta", "com.liskovsoft.smarttubetv")
+        for (pkg in ytPkgs) {
+            try {
+                val i = Intent(Intent.ACTION_VIEW, ytUrl).apply {
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(i)
+                return
+            } catch (_: Throwable) {
+            }
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, ytUrl).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Throwable) {
+            toast("Fragman araması açılamadı")
+        }
+    }
+
+    private fun getAvailableRamMb(): Long {
+        return try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val mi = android.app.ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            mi.availMem / (1024L * 1024L)
+        } catch (_: Throwable) {
+            0L
+        }
+    }
+
+    private fun formatFreeRamLabel(): String {
+        val mb = getAvailableRamMb()
+        if (mb <= 0L) return "Temizle"
+        return if (mb >= 1024L) {
+            String.format(Locale("tr", "TR"), "%.1f GB Boş", mb / 1024f)
+        } else {
+            "$mb MB Boş"
+        }
+    }
+
+    private fun boostTvRamAsync(valueTv: TextView?) {
+        valueTv?.text = "Temizleniyor..."
+        ioExecutor.execute {
+            val beforeMb = getAvailableRamMb()
+            var killedCount = 0
+            try {
+                val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                val selfPkg = packageName
+                val targets = (pinnedApps + otherApps).map { it.packageName }.distinct()
+                for (pkg in targets) {
+                    if (pkg == selfPkg || pkg.startsWith("com.android.systemui")) continue
+                    try {
+                        am.killBackgroundProcesses(pkg)
+                        killedCount++
+                    } catch (_: Throwable) {
+                    }
+                }
+                System.gc()
+                Thread.sleep(320L)
+            } catch (_: Throwable) {
+            }
+            val afterMb = getAvailableRamMb()
+            val gained = (afterMb - beforeMb).coerceAtLeast(0L)
+            mainHandler.post {
+                valueTv?.text = "${formatFreeRamLabel()} ›"
+                val msg = if (gained >= 8L) {
+                    "TV hızlandırıldı · +$gained MB RAM açıldı (${formatFreeRamLabel()})"
+                } else {
+                    "Arka plan temizlendi ($killedCount uygulama · ${formatFreeRamLabel()})"
+                }
+                toast(msg)
+            }
+        }
     }
 
     // -------------------------------------------------------------------------

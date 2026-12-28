@@ -456,4 +456,20 @@ class PrefsStore(context: Context) {
     fun saveAppGridOrder(pkgs: List<String>) {
         prefs.edit().putString("custom_app_grid_order_csv", pkgs.distinct().joinToString("|")).apply()
     }
+
+    // --- Cinema Backdrop Rich Metadata (v3.1.0) ---
+    fun saveBackdropMetaJson(json: String) {
+        prefs.edit().putString("cinema_backdrop_meta_json", json).apply()
+    }
+
+    fun getBackdropMetaJson(): String? = prefs.getString("cinema_backdrop_meta_json", null)
+
+    // --- Remote Color Key Shortcuts (v3.1.0: red / green / yellow / blue) ---
+    fun getColorKeyAction(colorId: String): String? {
+        return prefs.getString("color_key_$colorId", null)
+    }
+
+    fun saveColorKeyAction(colorId: String, target: String) {
+        prefs.edit().putString("color_key_$colorId", target).apply()
+    }
 }
