@@ -510,15 +510,25 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun getLayoutOffsetInRoot(view: View, root: View): Pair<Int, Int> {
+        var x = 0
+        var y = 0
+        var cur: View? = view
+        while (cur != null && cur !== root) {
+            x += cur.left
+            y += cur.top
+            cur = cur.parent as? View
+        }
+        return Pair(x, y)
+    }
+
     private fun captureCardPositions(root: View, prefix: String): Map<String, Pair<Int, Int>> {
         val cards = mutableListOf<View>()
         collectTaggedCards(root, prefix, cards)
         val map = HashMap<String, Pair<Int, Int>>(cards.size)
-        val loc = IntArray(2)
         for (c in cards) {
             val t = c.tag as? String ?: continue
-            c.getLocationInWindow(loc)
-            map[t] = Pair(loc[0], loc[1])
+            map[t] = getLayoutOffsetInRoot(c, root)
         }
         return map
     }
@@ -530,50 +540,55 @@ class MainActivity : Activity() {
         before: Map<String, Pair<Int, Int>>
     ) {
         if (before.isEmpty()) return
-        val vto = root.viewTreeObserver
-        vto.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                if (root.viewTreeObserver.isAlive) {
-                    root.viewTreeObserver.removeOnPreDrawListener(this)
-                }
+        val listener = object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                v: View,
+                left: Int, top: Int, right: Int, bottom: Int,
+                oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int
+            ) {
+                v.removeOnLayoutChangeListener(this)
                 val cards = mutableListOf<View>()
                 collectTaggedCards(root, prefix, cards)
-                val loc = IntArray(2)
                 val interp = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
                 val floatY = -dpF(12f)
                 for (c in cards) {
                     val t = c.tag as? String ?: continue
                     val prev = before[t] ?: continue
-                    c.getLocationInWindow(loc)
-                    val dx = (prev.first - loc[0]).toFloat()
-                    val dy = (prev.second - loc[1]).toFloat()
+                    val curr = getLayoutOffsetInRoot(c, root)
+                    val dx = (prev.first - curr.first).toFloat()
+                    val dy = (prev.second - curr.second).toFloat()
                     val isMoving = movingTag != null && t == movingTag
                     if (isMoving) {
                         c.bringToFront()
+                        c.animate().cancel()
                         c.translationX = dx
                         c.translationY = dy + floatY
+                        c.scaleX = 1.08f
+                        c.scaleY = 1.08f
                         c.animate()
                             .translationX(0f)
                             .translationY(floatY)
                             .scaleX(1.08f)
                             .scaleY(1.08f)
-                            .setDuration(250L)
+                            .setDuration(260L)
                             .setInterpolator(interp)
                             .start()
                     } else if (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f) {
+                        c.animate().cancel()
                         c.translationX = dx
                         c.translationY = dy
                         c.animate()
                             .translationX(0f)
                             .translationY(0f)
-                            .setDuration(250L)
+                            .setDuration(260L)
                             .setInterpolator(interp)
                             .start()
                     }
                 }
-                return true
             }
-        })
+        }
+        root.addOnLayoutChangeListener(listener)
+        root.requestLayout()
     }
 
     private fun enterReorderMode(key: String, kind: ReorderKind = ReorderKind.PINNED_APP) {
@@ -1634,7 +1649,8 @@ class MainActivity : Activity() {
             HomeTab.APPS -> buildAppsTab()
         }
         applyUrbanistRecursive(contentView)
-        contentView.alpha = 0f
+        val skipFade = reorderingPkg != null
+        if (!skipFade) contentView.alpha = 0f
         tabContentHost.addView(
             contentView,
             FrameLayout.LayoutParams(
@@ -1642,7 +1658,7 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
-        contentView.animate().alpha(1f).setDuration(170L).start()
+        if (!skipFade) contentView.animate().alpha(1f).setDuration(170L).start()
         updateClockAndStatus()
         applyWeatherToUi(currentWeather)
         updateCinemaCaptionUi()
@@ -1876,7 +1892,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(2f), dp(10f), dp(24f), dp(42f))
+            setPadding(dp(4f), dp(22f), dp(24f), dp(36f))
         }
         tilesRow = tRow
         tilesScroll.addView(tRow)
@@ -4171,7 +4187,7 @@ class MainActivity : Activity() {
             typeface = fontSerif
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(TextView(this).apply {
-            text = "v3.2 · BeoCinema"
+            text = "v3.3 · OHALOS"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f)
             setTextColor(boneTertiary())
             typeface = fontMedium
@@ -4583,7 +4599,7 @@ class MainActivity : Activity() {
                 if (info == null) {
                     toast("Güncelleme kontrolü başarısız (interneti kontrol et)")
                 } else if (!isNewer) {
-                    toast("CamTV güncel (v${updateManager.getInstalledVersionName()})")
+                    toast("OHALOS güncel (v${updateManager.getInstalledVersionName()})")
                 } else {
                     showUpdateAvailableModal(info)
                 }

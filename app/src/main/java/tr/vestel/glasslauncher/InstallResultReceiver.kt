@@ -30,7 +30,7 @@ class InstallResultReceiver : BroadcastReceiver() {
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> {
-                Toast.makeText(context, "CamTV başarıyla güncellendi!", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "OHALOS başarıyla güncellendi!", Toast.LENGTH_LONG).show()
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
                 Toast.makeText(context, "Güncelleme iptal edildi", Toast.LENGTH_SHORT).show()

@@ -37,6 +37,12 @@ class VolumeAccessibilityService : AccessibilityService() {
         @Volatile
         var pendingColorShortcutAtMs: Long = 0L
 
+        @Volatile
+        var lastInterceptedKeyCode: Int = 0
+
+        @Volatile
+        var lastInterceptedTimeMs: Long = 0L
+
         fun consumePendingColorShortcut(): String? {
             val id = pendingColorShortcutId ?: return null
             val age = SystemClock.uptimeMillis() - pendingColorShortcutAtMs
@@ -150,11 +156,19 @@ class VolumeAccessibilityService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         if (event == null) return false
         val code = event.keyCode
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            code != KeyEvent.KEYCODE_VOLUME_UP &&
+            code != KeyEvent.KEYCODE_VOLUME_DOWN &&
+            code != KeyEvent.KEYCODE_VOLUME_MUTE
+        ) {
+            lastInterceptedKeyCode = code
+            lastInterceptedTimeMs = SystemClock.uptimeMillis()
+        }
 
         // Global Color-Key Shortcuts:
-        // - If CamTV Home is in foreground, return false so MainActivity handles it directly.
-        // - If another app (YouTube/Nuvio/Netflix/HDMI 1) is open, use GLOBAL_ACTION_HOME trampoline
-        //   so MainActivity launches the target from the foreground (100% immune to Android 11 BAL!).
+        // - If OHALOS Home is in foreground, return false so MainActivity handles it directly.
+        // - If another app (YouTube/Nuvio/Netflix/HDMI 1) is open, bring OHALOS to foreground
+        //   via GLOBAL_ACTION_HOME (+ MainActivity fallback) so MainActivity launches the target!
         val colorId = when (code) {
             KeyEvent.KEYCODE_PROG_RED -> "red"
             KeyEvent.KEYCODE_PROG_GREEN -> "green"
@@ -165,13 +179,23 @@ class VolumeAccessibilityService : AccessibilityService() {
         if (colorId != null) {
             if (isHomeInForeground) return false
             val saved = prefs.getColorKeyAction(colorId)
-            val target = saved ?: cachedDefaultTargets[colorId].orEmpty()
-            if (target.isBlank()) return false // Disabled -> let underlying app/TV handle it
+            if (saved != null && saved.isBlank()) return false // Explicitly disabled ("Kapalı")
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 pendingColorShortcutId = colorId
                 pendingColorShortcutAtMs = SystemClock.uptimeMillis()
                 mainHandler.post {
                     performGlobalAction(GLOBAL_ACTION_HOME)
+                    mainHandler.postDelayed({
+                        if (pendingColorShortcutId == colorId && !isHomeInForeground) {
+                            try {
+                                val homeIntent = Intent(this, MainActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                }
+                                startActivity(homeIntent)
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    }, 90L)
                 }
             }
             return true

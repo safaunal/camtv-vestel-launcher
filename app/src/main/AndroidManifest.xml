@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="tr.vestel.glasslauncher"
-    android:versionCode="37"
-    android:versionName="3.2.6">
+    android:versionCode="38"
+    android:versionName="3.3.0">
 
     <uses-sdk
         android:minSdkVersion="29"
@@ -99,7 +99,7 @@
         <service
             android:name=".MediaSessionTrackerService"
             android:exported="true"
-            android:label="CamTV İzlemeye Devam Et İzleyici"
+            android:label="OHALOS İzlemeye Devam Et İzleyici"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
