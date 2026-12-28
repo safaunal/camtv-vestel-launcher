@@ -87,6 +87,24 @@ class VolumeAccessibilityService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         if (event == null) return false
         val code = event.keyCode
+
+        // Global Color-Key Shortcuts (work everywhere: YouTube, Nuvio, Netflix, HDMI 1 Digiturk, Home!)
+        val colorId = when (code) {
+            KeyEvent.KEYCODE_PROG_RED -> "red"
+            KeyEvent.KEYCODE_PROG_GREEN -> "green"
+            KeyEvent.KEYCODE_PROG_YELLOW -> "yellow"
+            KeyEvent.KEYCODE_PROG_BLUE -> "blue"
+            else -> null
+        }
+        if (colorId != null) {
+            val target = resolveGlobalColorTarget(colorId)
+            if (target.isBlank()) return false // Disabled -> let underlying app/TV handle it
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                launchGlobalShortcut(colorId, target)
+            }
+            return true
+        }
+
         if (code != KeyEvent.KEYCODE_VOLUME_UP &&
             code != KeyEvent.KEYCODE_VOLUME_DOWN &&
             code != KeyEvent.KEYCODE_VOLUME_MUTE
@@ -104,6 +122,69 @@ class VolumeAccessibilityService : AccessibilityService() {
             handleGlobalVolume(direction)
         }
         return true
+    }
+
+    private fun resolveGlobalColorTarget(colorId: String): String {
+        val saved = prefs.getColorKeyAction(colorId)
+        if (saved != null) return saved
+        val (pinned, others) = AppRepository(this, prefs).loadApps()
+        val all = (pinned + others).distinctBy { it.packageName }
+        fun findApp(vararg keys: String): String {
+            val m = all.firstOrNull { a ->
+                val s = (a.packageName + " " + a.label).lowercase()
+                keys.any { s.contains(it) }
+            }
+            return if (m != null) "app:${m.packageName}" else ""
+        }
+        return when (colorId) {
+            "red" -> findApp("youtube")
+            "green" -> findApp("nuvio")
+            "yellow" -> {
+                val inputs = TvInputRepository(this).loadInputs()
+                val hdmi1 = inputs.firstOrNull { it.kind == TvInputKind.HDMI && it.hdmiNumber == 1 }
+                    ?: inputs.firstOrNull { it.kind == TvInputKind.HDMI }
+                if (hdmi1 != null) "input:${hdmi1.id}" else ""
+            }
+            "blue" -> findApp("bein", "digiturk", "netflix")
+            else -> ""
+        }
+    }
+
+    private fun launchGlobalShortcut(colorId: String, target: String) {
+        val colorName = when (colorId) {
+            "red" -> "Kırmızı"
+            "green" -> "Yeşil"
+            "yellow" -> "Sarı"
+            else -> "Mavi"
+        }
+        try {
+            if (target.startsWith("app:")) {
+                val pkg = target.removePrefix("app:")
+                val intent = packageManager.getLeanbackLaunchIntentForPackage(pkg)
+                    ?: packageManager.getLaunchIntentForPackage(pkg)
+                if (intent != null) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                    startActivity(intent)
+                    prefs.recordAppLaunch(pkg)
+                    val label = try {
+                        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+                    } catch (_: Throwable) {
+                        pkg.substringAfterLast('.')
+                    }
+                    android.widget.Toast.makeText(this, "$colorName · $label", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } else if (target.startsWith("input:")) {
+                val id = target.removePrefix("input:")
+                val inputRepo = TvInputRepository(this)
+                val inp = inputRepo.loadInputs().firstOrNull { it.id == id }
+                if (inp != null) {
+                    val customName = prefs.getCustomInputLabel(inp)
+                    inputRepo.launchInput(inp)
+                    android.widget.Toast.makeText(this, "$colorName · $customName", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     private fun handleGlobalVolume(direction: Int) {
