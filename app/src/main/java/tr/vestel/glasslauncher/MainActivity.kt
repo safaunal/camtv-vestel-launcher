@@ -371,8 +371,30 @@ class MainActivity : Activity() {
                         stepReorder(1)
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_UP,
-                    KeyEvent.KEYCODE_DPAD_DOWN -> return true
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        val cols = when (reorderingKind) {
+                            ReorderKind.INPUT -> 2
+                            ReorderKind.GRID_APP -> 5
+                            else -> 0
+                        }
+                        if (cols > 0) {
+                            soundEngine.playFocusTick()
+                            stepReorder(-cols)
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        val cols = when (reorderingKind) {
+                            ReorderKind.INPUT -> 2
+                            ReorderKind.GRID_APP -> 5
+                            else -> 0
+                        }
+                        if (cols > 0) {
+                            soundEngine.playFocusTick()
+                            stepReorder(cols)
+                        }
+                        return true
+                    }
                     KeyEvent.KEYCODE_DPAD_CENTER,
                     KeyEvent.KEYCODE_ENTER,
                     KeyEvent.KEYCODE_BACK -> {
@@ -414,6 +436,85 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun collectTaggedCards(root: View, prefix: String, out: MutableList<View>) {
+        val t = root.tag as? String
+        if (t != null && t.startsWith(prefix)) {
+            out.add(root)
+            return
+        }
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                collectTaggedCards(root.getChildAt(i), prefix, out)
+            }
+        }
+    }
+
+    private fun captureCardPositions(root: View, prefix: String): Map<String, Pair<Int, Int>> {
+        val cards = mutableListOf<View>()
+        collectTaggedCards(root, prefix, cards)
+        val map = HashMap<String, Pair<Int, Int>>(cards.size)
+        val loc = IntArray(2)
+        for (c in cards) {
+            val t = c.tag as? String ?: continue
+            c.getLocationInWindow(loc)
+            map[t] = Pair(loc[0], loc[1])
+        }
+        return map
+    }
+
+    private fun animateReorderFlip(
+        root: View,
+        prefix: String,
+        movingTag: String?,
+        before: Map<String, Pair<Int, Int>>
+    ) {
+        if (before.isEmpty()) return
+        val vto = root.viewTreeObserver
+        vto.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (root.viewTreeObserver.isAlive) {
+                    root.viewTreeObserver.removeOnPreDrawListener(this)
+                }
+                val cards = mutableListOf<View>()
+                collectTaggedCards(root, prefix, cards)
+                val loc = IntArray(2)
+                val interp = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
+                val floatY = -dpF(12f)
+                for (c in cards) {
+                    val t = c.tag as? String ?: continue
+                    val prev = before[t] ?: continue
+                    c.getLocationInWindow(loc)
+                    val dx = (prev.first - loc[0]).toFloat()
+                    val dy = (prev.second - loc[1]).toFloat()
+                    val isMoving = movingTag != null && t == movingTag
+                    if (isMoving) {
+                        c.bringToFront()
+                        c.translationX = dx
+                        c.translationY = dy + floatY
+                        c.animate()
+                            .translationX(0f)
+                            .translationY(floatY)
+                            .scaleX(1.08f)
+                            .scaleY(1.08f)
+                            .setDuration(250L)
+                            .setInterpolator(interp)
+                            .start()
+                    } else if (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f) {
+                        c.translationX = dx
+                        c.translationY = dy
+                        c.animate()
+                            .translationX(0f)
+                            .translationY(0f)
+                            .setDuration(250L)
+                            .setInterpolator(interp)
+                            .start()
+                    }
+                }
+                return true
+            }
+        })
+    }
+
     private fun enterReorderMode(key: String, kind: ReorderKind = ReorderKind.PINNED_APP) {
         reorderingKind = kind
         reorderingPkg = key
@@ -444,11 +545,14 @@ class MainActivity : Activity() {
                 if (idx < 0) return
                 val targetIdx = (idx + delta).coerceIn(0, mutable.size - 1)
                 if (targetIdx == idx) return
+                val row = tilesRow
+                val before = if (row != null) captureCardPositions(row, "pin_") else emptyMap()
                 val item = mutable.removeAt(idx)
                 mutable.add(targetIdx, item)
                 pinnedApps = mutable
                 prefs.savePinnedPackages(mutable.map { it.packageName })
                 renderObsidianTiles()
+                if (row != null) animateReorderFlip(row, "pin_", "pin_$key", before)
                 focusTileByPackage(key)
             }
             ReorderKind.INPUT -> {
@@ -457,11 +561,13 @@ class MainActivity : Activity() {
                 if (idx < 0) return
                 val targetIdx = (idx + delta).coerceIn(0, mutable.size - 1)
                 if (targetIdx == idx) return
+                val before = captureCardPositions(tabContentHost, "input_")
                 val item = mutable.removeAt(idx)
                 mutable.add(targetIdx, item)
                 tvInputs = mutable
                 prefs.saveInputOrder(mutable.map { it.id })
                 renderActiveTab(focusContent = false)
+                animateReorderFlip(tabContentHost, "input_", "input_$key", before)
                 focusViewByTag(tabContentHost, "input_$key")
             }
             ReorderKind.GRID_APP -> {
@@ -470,10 +576,12 @@ class MainActivity : Activity() {
                 if (idx < 0) return
                 val targetIdx = (idx + delta).coerceIn(0, all.size - 1)
                 if (targetIdx == idx) return
+                val before = captureCardPositions(tabContentHost, "grid_")
                 val item = all.removeAt(idx)
                 all.add(targetIdx, item)
                 prefs.saveAppGridOrder(all.map { it.packageName })
                 renderActiveTab(focusContent = false)
+                animateReorderFlip(tabContentHost, "grid_", "grid_$key", before)
                 focusViewByTag(tabContentHost, "grid_$key")
             }
         }
@@ -1966,9 +2074,43 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun addMoveChevrons(container: FrameLayout, showLeft: Boolean, showRight: Boolean) {
+        if (showLeft) {
+            container.addView(TextView(this).apply {
+                text = "‹"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                setTextColor(0xF5F4F1EA.toInt())
+                typeface = fontSemiBold
+                includeFontPadding = false
+                setPadding(dp(7f), 0, 0, 0)
+            }, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START or Gravity.CENTER_VERTICAL
+            ))
+        }
+        if (showRight) {
+            container.addView(TextView(this).apply {
+                text = "›"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                setTextColor(0xF5F4F1EA.toInt())
+                typeface = fontSemiBold
+                includeFontPadding = false
+                setPadding(0, 0, dp(7f), 0)
+            }, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.END or Gravity.CENTER_VERTICAL
+            ))
+        }
+    }
+
     private fun buildObsidianAppTile(app: AppItem, index: Int): View {
         val minimalMode = prefs.getCardStyleMode() == CardStyleMode.MINIMAL_ANTHRACITE
         val radius = dpF(12f)
+        val isReorderActive = reorderingKind == ReorderKind.PINNED_APP && reorderingPkg != null
+        val isMovingThis = isReorderActive && reorderingPkg == app.packageName
+        val totalPins = pinnedApps.size
 
         val glass = makeGlass(
             cornerRadiusPx = radius,
@@ -1988,17 +2130,33 @@ class MainActivity : Activity() {
             }
         ).apply {
             cornerRadius = radius
-            setStroke(dp(1f), if (isDark) 0x1AF4F1EA else 0x26101D2E)
+            setStroke(
+                dp(if (isMovingThis) 1.9f else 1f),
+                if (isMovingThis) 0xFFF4F1EA.toInt() else (if (isDark) 0x1AF4F1EA else 0x26101D2E)
+            )
         }
 
         val card = FrameLayout(this).apply {
-            background = if (minimalMode) minimalBg else glass
+            tag = "pin_${app.packageName}"
+            background = if (minimalMode || isMovingThis) minimalBg else glass
             isFocusable = true
             isClickable = true
             isLongClickable = true
             clipChildren = true
             layoutParams = LinearLayout.LayoutParams(dp(172f), dp(110f)).apply {
                 rightMargin = dp(14f)
+            }
+            if (isMovingThis) {
+                translationY = -dpF(12f)
+                scaleX = 1.08f
+                scaleY = 1.08f
+                elevation = dpF(20f)
+                translationZ = dpF(14f)
+                alpha = 1f
+            } else if (isReorderActive) {
+                scaleX = 0.96f
+                scaleY = 0.96f
+                alpha = 0.58f
             }
         }
 
@@ -2093,7 +2251,12 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
+        if (isMovingThis) {
+            addMoveChevrons(card, showLeft = index > 0, showRight = index < totalPins - 1)
+        }
+
         card.setOnFocusChangeListener { v, hasFocus ->
+            if (isReorderActive) return@setOnFocusChangeListener
             if (minimalMode) {
                 minimalBg.setStroke(
                     dp(if (hasFocus) 1.3f else 1f),
@@ -2123,7 +2286,9 @@ class MainActivity : Activity() {
                 }
             }
         }
-        card.setOnClickListener { launchAndRecordApp(app) }
+        card.setOnClickListener {
+            if (reorderingPkg != null) exitReorderMode() else launchAndRecordApp(app)
+        }
         card.setOnLongClickListener {
             showAppOptionsModal(app)
             true
@@ -2411,6 +2576,10 @@ class MainActivity : Activity() {
 
     private fun buildInputCard(input: TvInputItem, wide: Boolean, isLeftEdge: Boolean = false): View {
         val monoInk = bonePrimary()
+        val isReorderActive = reorderingKind == ReorderKind.INPUT && reorderingPkg != null
+        val isMovingThis = isReorderActive && reorderingPkg == input.id
+        val inputIdx = tvInputs.indexOfFirst { it.id == input.id }
+
         val cardBg = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             if (isDark) {
@@ -2420,18 +2589,18 @@ class MainActivity : Activity() {
             }
         ).apply {
             cornerRadius = dpF(14f)
-            setStroke(dp(1f), if (isDark) 0x1CF4F1EA else 0x26101D2E)
+            setStroke(
+                dp(if (isMovingThis) 1.9f else 1f),
+                if (isMovingThis) 0xFFF4F1EA.toInt() else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
+            )
         }
 
-        val card = LinearLayout(this).apply {
+        val card = FrameLayout(this).apply {
             tag = "input_${input.id}"
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
             background = cardBg
             isFocusable = true
             isClickable = true
             isLongClickable = true
-            setPadding(dp(22f), dp(16f), dp(22f), dp(16f))
             layoutParams = if (wide) {
                 LinearLayout.LayoutParams(dp(216f), dp(96f)).apply { rightMargin = dp(12f) }
             } else {
@@ -2440,6 +2609,24 @@ class MainActivity : Activity() {
                     rightMargin = dp(7f)
                 }
             }
+            if (isMovingThis) {
+                translationY = -dpF(12f)
+                scaleX = 1.07f
+                scaleY = 1.07f
+                elevation = dpF(20f)
+                translationZ = dpF(14f)
+                alpha = 1f
+            } else if (isReorderActive) {
+                scaleX = 0.96f
+                scaleY = 0.96f
+                alpha = 0.58f
+            }
+        }
+
+        val rowInner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(22f), dp(16f), dp(22f), dp(16f))
         }
         val iconWrap = FrameLayout(this).apply {
             background = GradientDrawable().apply {
@@ -2451,7 +2638,7 @@ class MainActivity : Activity() {
             this,
             if (input.kind == TvInputKind.TUNER) QuickIconView.IconType.TV else QuickIconView.IconType.HDMI
         ).apply { setIconColor(monoInk) }, FrameLayout.LayoutParams(dp(24f), dp(24f), Gravity.CENTER))
-        card.addView(iconWrap, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply {
+        rowInner.addView(iconWrap, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply {
             rightMargin = dp(16f)
         })
 
@@ -2482,9 +2669,18 @@ class MainActivity : Activity() {
             setTextColor(boneSecondary())
             setPadding(0, dp(2f), 0, 0)
         })
-        card.addView(tCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        rowInner.addView(tCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(rowInner, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        if (isMovingThis) {
+            addMoveChevrons(card, showLeft = inputIdx > 0, showRight = inputIdx in 0 until tvInputs.size - 1)
+        }
 
         card.setOnFocusChangeListener { v, hasFocus ->
+            if (isReorderActive) return@setOnFocusChangeListener
             cardBg.setStroke(
                 dp(if (hasFocus) 1.5f else 1f),
                 if (hasFocus) (if (isDark) 0x80F4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
@@ -2497,7 +2693,7 @@ class MainActivity : Activity() {
         }
         if (isLeftEdge) {
             card.setOnKeyListener { _, keyCode, event ->
-                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (reorderingPkg == null && event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                     focusActiveRailTab()
                     return@setOnKeyListener true
                 }
@@ -2505,7 +2701,11 @@ class MainActivity : Activity() {
             }
         }
         card.setOnClickListener {
-            if (!inputRepo.launchInput(input)) toast("${input.label} açılamadı")
+            if (reorderingPkg != null) {
+                exitReorderMode()
+            } else if (!inputRepo.launchInput(input)) {
+                toast("${input.label} açılamadı")
+            }
         }
         card.setOnLongClickListener {
             showInputOptionsModal(input)
@@ -2733,7 +2933,11 @@ class MainActivity : Activity() {
 
     private fun buildGridAppCard(app: AppItem, isFirstCol: Boolean): View {
         val radius = dpF(12f)
-        val isMoving = reorderingKind == ReorderKind.GRID_APP && reorderingPkg == app.packageName
+        val isReorderActive = reorderingKind == ReorderKind.GRID_APP && reorderingPkg != null
+        val isMoving = isReorderActive && reorderingPkg == app.packageName
+        val allOrdered = getOrderedAllApps()
+        val gridIdx = allOrdered.indexOfFirst { it.packageName == app.packageName }
+
         val bg = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             if (isDark) {
@@ -2744,23 +2948,37 @@ class MainActivity : Activity() {
         ).apply {
             cornerRadius = radius
             setStroke(
-                dp(if (isMoving) 1.8f else 1f),
+                dp(if (isMoving) 1.9f else 1f),
                 if (isMoving) 0xFFF4F1EA.toInt() else (if (isDark) 0x1AF4F1EA else 0x26101D2E)
             )
         }
-        val col = LinearLayout(this).apply {
+        val card = FrameLayout(this).apply {
             tag = "grid_${app.packageName}"
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
             background = bg
             isFocusable = true
             isClickable = true
             isLongClickable = true
-            setPadding(dp(10f), dp(12f), dp(10f), dp(12f))
             layoutParams = LinearLayout.LayoutParams(0, dp(104f), 1f).apply {
                 leftMargin = dp(6f)
                 rightMargin = dp(6f)
             }
+            if (isMoving) {
+                translationY = -dpF(12f)
+                scaleX = 1.08f
+                scaleY = 1.08f
+                elevation = dpF(20f)
+                translationZ = dpF(14f)
+                alpha = 1f
+            } else if (isReorderActive) {
+                scaleX = 0.96f
+                scaleY = 0.96f
+                alpha = 0.58f
+            }
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(10f), dp(12f), dp(10f), dp(12f))
         }
         col.addView(ImageView(this).apply {
             if (app.icon != null) setImageDrawable(app.icon)
@@ -2777,10 +2995,20 @@ class MainActivity : Activity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
-        col.setOnFocusChangeListener { v, hasFocus ->
+        card.addView(col, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        if (isMoving) {
+            addMoveChevrons(card, showLeft = gridIdx > 0, showRight = gridIdx in 0 until allOrdered.size - 1)
+        }
+
+        card.setOnFocusChangeListener { v, hasFocus ->
+            if (isReorderActive) return@setOnFocusChangeListener
             bg.setStroke(
-                dp(if (isMoving) 1.8f else if (hasFocus) 1.3f else 1f),
-                if (isMoving || hasFocus) (if (isDark) 0x80F4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                dp(if (hasFocus) 1.3f else 1f),
+                if (hasFocus) (if (isDark) 0x80F4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
                 else (if (isDark) 0x1AF4F1EA else 0x26101D2E)
             )
             GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 3.5f)
@@ -2790,7 +3018,7 @@ class MainActivity : Activity() {
             }
         }
         if (isFirstCol) {
-            col.setOnKeyListener { _, keyCode, event ->
+            card.setOnKeyListener { _, keyCode, event ->
                 if (reorderingPkg == null && event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                     focusActiveRailTab()
                     return@setOnKeyListener true
@@ -2798,14 +3026,14 @@ class MainActivity : Activity() {
                 false
             }
         }
-        col.setOnClickListener {
+        card.setOnClickListener {
             if (reorderingPkg != null) exitReorderMode() else launchAndRecordApp(app)
         }
-        col.setOnLongClickListener {
+        card.setOnLongClickListener {
             showAppOptionsModal(app, fromGrid = true)
             true
         }
-        return col
+        return card
     }
 
     // -------------------------------------------------------------------------
