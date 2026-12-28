@@ -949,8 +949,12 @@ class MainActivity : Activity() {
             clipToPadding = false
         }
 
+        val leftRail = buildLeftRail().apply {
+            elevation = dpF(18f)
+            translationZ = dpF(18f)
+        }
         rootRow.addView(
-            buildLeftRail(),
+            leftRail,
             LinearLayout.LayoutParams(
                 dp(66f),
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -958,7 +962,7 @@ class MainActivity : Activity() {
         )
 
         tabContentHost = FrameLayout(this).apply {
-            clipChildren = false
+            clipChildren = true
             clipToPadding = false
             setPadding(dp(36f), dp(24f), dp(36f), dp(20f))
         }
@@ -5542,8 +5546,10 @@ class MainActivity : Activity() {
     private fun makeHorizontalStrip(): HorizontalScrollView {
         return HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            clipChildren = false
+            clipChildren = true
             clipToPadding = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(20f))
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             setOnScrollChangeListener { _, _, _, _, _ ->
                 if (::elasticFocusOverlay.isInitialized) {
