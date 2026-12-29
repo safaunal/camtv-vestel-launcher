@@ -500,8 +500,30 @@ class MainActivity : Activity() {
             if (isDpadDirection) {
                 lastDpadKeyCode = event.keyCode
                 val prevFocus = currentFocus
-                val handled = super.dispatchKeyEvent(event)
-                val newFocus = currentFocus
+                var handled = super.dispatchKeyEvent(event)
+                var newFocus = currentFocus
+
+                // Fallback directional focus search if unhandled by focused view hierarchy
+                // (simulating ViewRootImpl focus navigation that is normally skipped when dispatchKeyEvent returns true)
+                if (prevFocus != null && (newFocus === prevFocus || !handled)) {
+                    val direction = when (event.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_UP -> View.FOCUS_UP
+                        KeyEvent.KEYCODE_DPAD_DOWN -> View.FOCUS_DOWN
+                        KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
+                        else -> 0
+                    }
+                    if (direction != 0) {
+                        val next = prevFocus.focusSearch(direction)
+                        if (next != null && next !== prevFocus && next.isFocusable) {
+                            if (next.requestFocus(direction)) {
+                                handled = true
+                                newFocus = currentFocus
+                            }
+                        }
+                    }
+                }
+
                 if (prevFocus != null) {
                     if (handled && newFocus !== prevFocus && newFocus != null) {
                         soundEngine.playFocusTick(event.keyCode)
@@ -1505,6 +1527,7 @@ class MainActivity : Activity() {
             val row = FrameLayout(this).apply {
                 isFocusable = true
                 isClickable = true
+                descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     dp(46f)
@@ -1512,7 +1535,10 @@ class MainActivity : Activity() {
             }
 
             // Placeholder pillar (unused in L1 inverted-pill design, kept hidden for struct compatibility)
-            val pillar = View(this).apply { visibility = View.GONE }
+            val pillar = View(this).apply {
+                visibility = View.GONE
+                isFocusable = false
+            }
             row.addView(pillar, FrameLayout.LayoutParams(1, 1))
 
             // Centered pill behind icon (solid warm-ivory when focused, frosted glass when active tab)
@@ -1522,9 +1548,11 @@ class MainActivity : Activity() {
             }
             val sq = FrameLayout(this).apply {
                 background = sqBg
+                isFocusable = false
             }
             val ic = QuickIconView(this, iconType).apply {
                 setIconColor(if (isDark) 0x66F4F1EA else 0x78101D2E)
+                isFocusable = false
             }
             sq.addView(ic, FrameLayout.LayoutParams(dp(19f), dp(19f), Gravity.CENTER))
             row.addView(sq, FrameLayout.LayoutParams(dp(42f), dp(40f), Gravity.CENTER))
@@ -1546,23 +1574,16 @@ class MainActivity : Activity() {
                 }
             }
 
-            row.setOnKeyListener { _, keyCode, event ->
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return@setOnKeyListener true
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                        val target = if (activeTab == HomeTab.FOR_YOU) firstTileView else firstTabContentView
-                        target?.requestFocus()
-                        return@setOnKeyListener true
-                    }
-                }
-                false
-            }
             row.setOnClickListener { onClick() }
             return row
         }
 
         // Top flexible spacer so 4 core tabs sit gracefully centered vertically
-        col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        col.addView(View(this).apply {
+            isFocusable = false
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(1, 0, 1f))
 
         // 1. Senin İçin (Home)
         col.addView(makeRailItem(QuickIconView.IconType.HOME, "Senin İçin", HomeTab.FOR_YOU) {
@@ -1582,6 +1603,7 @@ class MainActivity : Activity() {
                 setColor(0xFFF4F1EA.toInt())
             }
             visibility = if (trackedSeries.any { it.hasUnwatchedUpdate }) View.VISIBLE else View.GONE
+            isFocusable = false
         }
         seriesBadgeDot = dot
         seriesRow.addView(
@@ -1598,7 +1620,11 @@ class MainActivity : Activity() {
         })
 
         // Bottom flexible spacer separating utilities
-        col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        col.addView(View(this).apply {
+            isFocusable = false
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(1, 0, 1f))
 
         col.addView(makeRailItem(QuickIconView.IconType.MIC, "Sesli Arama") {
             launchVoiceSearch()
@@ -1606,6 +1632,71 @@ class MainActivity : Activity() {
         col.addView(makeRailItem(QuickIconView.IconType.SETTINGS, "Kontrol Merkezi") {
             showSettingsModal()
         })
+
+        // Deterministic D-pad Navigation for Left Rail:
+        // Guaranteed seamless vertical navigation between:
+        // Home (0) <-> Inputs (1) <-> Series (2) <-> Apps (3) <-> Mic (4) <-> Settings (5)
+        railAllItems.forEach { item ->
+            item.row.id = View.generateViewId()
+        }
+        railAllItems.forEachIndexed { idx, item ->
+            val prevItem = railAllItems.getOrNull(idx - 1)
+            val nextItem = railAllItems.getOrNull(idx + 1)
+
+            if (prevItem != null) {
+                item.row.nextFocusUpId = prevItem.row.id
+            }
+            if (nextItem != null) {
+                item.row.nextFocusDownId = nextItem.row.id
+            }
+            item.row.nextFocusLeftId = item.row.id
+
+            item.row.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            if (nextItem != null) {
+                                nextItem.row.requestFocus()
+                            }
+                            return@setOnKeyListener true
+                        }
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            if (prevItem != null) {
+                                prevItem.row.requestFocus()
+                            }
+                            return@setOnKeyListener true
+                        }
+                        KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            return@setOnKeyListener true
+                        }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (item.tab != null) {
+                                if (activeTab != item.tab) {
+                                    switchTab(item.tab, focusContent = true)
+                                } else {
+                                    val target = if (activeTab == HomeTab.FOR_YOU) firstTileView else firstTabContentView
+                                    (target ?: firstTileView ?: firstTabContentView)?.requestFocus()
+                                }
+                            } else {
+                                val target = if (activeTab == HomeTab.FOR_YOU) firstTileView else firstTabContentView
+                                (target ?: firstTileView ?: firstTabContentView)?.requestFocus()
+                            }
+                            return@setOnKeyListener true
+                        }
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER -> {
+                            item.row.performClick()
+                            return@setOnKeyListener true
+                        }
+                    }
+                } else if (event.action == KeyEvent.ACTION_UP) {
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                        return@setOnKeyListener true
+                    }
+                }
+                false
+            }
+        }
 
         railOuter.addView(
             col,
