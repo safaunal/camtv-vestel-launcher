@@ -73,29 +73,30 @@ object GlassTheme {
     }
 
     /**
-     * Apple tvOS / Bang & Olufsen 3D Kinetic Focus:
-     * - Telephoto 85mm optical perspective (cameraDistance = 8000 * density).
-     * - Directional 3D parallax tilt impulse (rotationY / rotationX) from D-pad keycode momentum.
-     * - Hardware layer acceleration (.withLayer()) for locked 60fps rendering without GPU shadow re-tessellation.
+     * Apple tvOS / Bang & Olufsen 3D Kinetic Parallax Focus (v3.5.0):
+     * - Cinematic 35mm 3D perspective (cameraDistance = 2200 * density) visible from 3m living-room distance.
+     * - Bold directional 3D parallax tilt impulse (12.5 deg) + multi-layer inner content parallax shift.
+     * - Hardware layer acceleration (.withLayer()) for locked 60fps rendering.
      */
     fun animateFocus(
         view: View,
         hasFocus: Boolean,
-        scaleUp: Float = 1.07f,
-        liftDp: Float = 5f,
+        scaleUp: Float = 1.10f,
+        liftDp: Float = 8f,
         keyCode: Int = 0,
-        tiltDegrees: Float = 3.2f,
-        enable3D: Boolean = true
+        tiltDegrees: Float = 12.5f,
+        enable3D: Boolean = true,
+        parallaxChild: View? = null
     ) {
         view.animate().cancel()
         val density = view.resources.displayMetrics.density
-        if (enable3D && view.cameraDistance != 8000f * density) {
-            view.cameraDistance = 8000f * density
+        if (enable3D && view.cameraDistance != 2200f * density) {
+            view.cameraDistance = 2200f * density
         }
 
         val liftPx = if (hasFocus) -dp(view.context, liftDp) else 0f
         val targetScale = if (hasFocus) scaleUp else 1.0f
-        val targetZ = if (hasFocus) dp(view.context, 14f) else 0f
+        val targetZ = if (hasFocus) dp(view.context, 18f) else 0f
 
         if (hasFocus) {
             if (enable3D && keyCode != 0) {
@@ -105,12 +106,35 @@ object GlassTheme {
                     else -> 0f
                 }
                 val rotX = when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_DOWN -> tiltDegrees * 0.75f
-                    KeyEvent.KEYCODE_DPAD_UP -> -tiltDegrees * 0.75f
+                    KeyEvent.KEYCODE_DPAD_DOWN -> tiltDegrees * 0.72f
+                    KeyEvent.KEYCODE_DPAD_UP -> -tiltDegrees * 0.72f
                     else -> 0f
                 }
                 view.rotationY = rotY
                 view.rotationX = rotX
+
+                // Multi-layer Apple tvOS inner parallax shift (icon + text float over glass)
+                if (parallaxChild != null) {
+                    parallaxChild.animate().cancel()
+                    val pxX = when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> dp(view.context, 9f)
+                        KeyEvent.KEYCODE_DPAD_LEFT -> -dp(view.context, 9f)
+                        else -> 0f
+                    }
+                    val pxY = when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_DOWN -> dp(view.context, 6f)
+                        KeyEvent.KEYCODE_DPAD_UP -> -dp(view.context, 6f)
+                        else -> 0f
+                    }
+                    parallaxChild.translationX = pxX
+                    parallaxChild.translationY = pxY
+                    parallaxChild.animate()
+                        .translationX(0f)
+                        .translationY(0f)
+                        .setDuration(420L)
+                        .setInterpolator(focusInterpolator)
+                        .start()
+                }
             }
             view.animate()
                 .scaleX(targetScale)
@@ -119,11 +143,19 @@ object GlassTheme {
                 .translationZ(targetZ)
                 .rotationY(0f)
                 .rotationX(0f)
-                .setDuration(210L)
+                .setDuration(360L)
                 .setInterpolator(focusInterpolator)
                 .withLayer()
                 .start()
         } else {
+            if (parallaxChild != null) {
+                parallaxChild.animate().cancel()
+                parallaxChild.animate()
+                    .translationX(0f)
+                    .translationY(0f)
+                    .setDuration(160L)
+                    .start()
+            }
             view.animate()
                 .scaleX(targetScale)
                 .scaleY(targetScale)
@@ -131,7 +163,7 @@ object GlassTheme {
                 .translationZ(0f)
                 .rotationY(0f)
                 .rotationX(0f)
-                .setDuration(160L)
+                .setDuration(180L)
                 .setInterpolator(blurInterpolator)
                 .withLayer()
                 .start()
@@ -140,7 +172,7 @@ object GlassTheme {
 
     /**
      * Tactile mechanical select click depression (Apple TV / Leica feel):
-     * Briefly depresses the focused card in depth and recoils in sync with select click sound.
+     * Distinct machined-shutter press compression and elastic recoil in sync with select click sound.
      */
     fun animatePressCompression(view: View, onRelease: (() -> Unit)? = null) {
         if (!view.isAttachedToWindow) {
@@ -149,21 +181,21 @@ object GlassTheme {
         }
         val curScaleX = view.scaleX
         val curScaleY = view.scaleY
-        val pressedScaleX = (curScaleX * 0.955f).coerceAtLeast(1.0f)
-        val pressedScaleY = (curScaleY * 0.955f).coerceAtLeast(1.0f)
+        val pressedScaleX = (curScaleX * 0.90f).coerceAtLeast(0.94f)
+        val pressedScaleY = (curScaleY * 0.90f).coerceAtLeast(0.94f)
 
         view.animate().cancel()
         view.animate()
             .scaleX(pressedScaleX)
             .scaleY(pressedScaleY)
-            .setDuration(55L)
+            .setDuration(80L)
             .setInterpolator(DecelerateInterpolator(2.0f))
             .withLayer()
             .withEndAction {
                 view.animate()
                     .scaleX(curScaleX)
                     .scaleY(curScaleY)
-                    .setDuration(95L)
+                    .setDuration(140L)
                     .setInterpolator(focusInterpolator)
                     .withLayer()
                     .withEndAction { onRelease?.invoke() }

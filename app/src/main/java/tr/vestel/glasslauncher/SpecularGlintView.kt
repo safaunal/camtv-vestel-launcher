@@ -76,9 +76,9 @@ class SpecularGlintView(
     fun triggerGlint() {
         animator?.cancel()
         visibility = VISIBLE
-        animator = ValueAnimator.ofFloat(-0.35f, 1.35f).apply {
-            duration = 380L
-            interpolator = DecelerateInterpolator(1.6f)
+        animator = ValueAnimator.ofFloat(-0.40f, 1.40f).apply {
+            duration = 520L
+            interpolator = DecelerateInterpolator(1.35f)
             addUpdateListener {
                 progress = it.animatedValue as Float
                 invalidate()
@@ -99,7 +99,7 @@ class SpecularGlintView(
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (progress < -0.34f || width <= 0 || height <= 0) return
+        if (progress < -0.39f || width <= 0 || height <= 0) return
         val w = width.toFloat()
         val h = height.toFloat()
         rect.set(0f, 0f, w, h)
@@ -107,12 +107,12 @@ class SpecularGlintView(
         if (w != lastW || h != lastH || cachedShader == null) {
             lastW = w
             lastH = h
-            bandW = w * 0.42f
+            bandW = w * 0.56f
             cachedShader = LinearGradient(
                 -bandW * 0.5f, 0f,
-                bandW * 0.5f, h * 0.65f,
-                intArrayOf(0x00FFFFFF, 0x36FFFFFF, 0x52FFFFFF, 0x36FFFFFF, 0x00FFFFFF),
-                floatArrayOf(0f, 0.34f, 0.50f, 0.66f, 1f),
+                bandW * 0.5f, h * 0.72f,
+                intArrayOf(0x00FFFFFF, 0x3CFFFFFF, 0xB8FFFFFF.toInt(), 0x54FFFFFF, 0x00FFFFFF),
+                floatArrayOf(0f, 0.30f, 0.48f, 0.68f, 1f),
                 Shader.TileMode.CLAMP
             )
             glintPaint.shader = cachedShader

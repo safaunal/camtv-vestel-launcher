@@ -2048,6 +2048,7 @@ class MainActivity : Activity() {
             setTextColor(boneTertiary())
             typeface = fontSemiBold
             letterSpacing = 0.16f
+            setShadowLayer(dpF(8f), 0f, dpF(2f), 0xB0000000.toInt())
         }
         heroBlock.addView(heroKickerText)
 
@@ -2060,6 +2061,7 @@ class MainActivity : Activity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(4f), 0, 0)
+            setShadowLayer(dpF(16f), 0f, dpF(4f), 0xCC000000.toInt())
         }
         heroBlock.addView(heroTitleText)
 
@@ -2071,6 +2073,7 @@ class MainActivity : Activity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(5f), 0, 0)
+            setShadowLayer(dpF(10f), 0f, dpF(2f), 0xB8000000.toInt())
         }
         heroBlock.addView(heroSubText)
         val heroDetailHint = TextView(this).apply {
@@ -2123,7 +2126,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(4f), dp(22f), dp(24f), dp(36f))
+            setPadding(dp(14f), dp(22f), dp(28f), dp(36f))
         }
         tilesRow = tRow
         tilesScroll.addView(tRow)
@@ -2341,8 +2344,14 @@ class MainActivity : Activity() {
         card.setOnFocusChangeListener { v, hasFocus ->
             glass.setFocusedState(false)
             kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
-            v.elevation = dpF(if (hasFocus) 18f else 2f)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.09f, liftDp = 6f, keyCode = lastDpadKeyCode)
+            v.elevation = dpF(if (hasFocus) 22f else 2f)
+            GlassTheme.animateFocus(
+                v, hasFocus,
+                scaleUp = 1.10f,
+                liftDp = 8f,
+                keyCode = lastDpadKeyCode,
+                parallaxChild = inner
+            )
             if (hasFocus) {
                 elasticFocusOverlay.hide()
                 glintView.triggerGlint()
@@ -2426,14 +2435,18 @@ class MainActivity : Activity() {
         )
     }
 
-    /** OHALOS v3.4.1 — Zero-border F3 Kinetic Light overlay: inner brand atmospheric bloom + razor-thin top specular filament. */
+    /** OHALOS v3.5.0 — Apple Liquid Glass studio light overlay: vivid brand bloom + sapphire overhead specular + luminous prismatic glass rim. */
     private fun addKineticLightOverlay(card: FrameLayout, radiusPx: Float, accentColor: Int): View {
         val overlay = object : View(this@MainActivity) {
             private val bloomPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
             private val sheenPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            private val rimPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = dpF(2.2f)
+            }
             private val filamentPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-            private val clipPath = android.graphics.Path()
             private val rectF = android.graphics.RectF()
+            private val rimRectF = android.graphics.RectF()
             private var lastW = 0f
             private var lastH = 0f
 
@@ -2442,35 +2455,48 @@ class MainActivity : Activity() {
                 val h = height.toFloat()
                 if (w <= 0f || h <= 0f) return
                 rectF.set(0f, 0f, w, h)
+                val halfStroke = rimPaint.strokeWidth * 0.5f
+                rimRectF.set(halfStroke, halfStroke, w - halfStroke, h - halfStroke)
                 if (w != lastW || h != lastH) {
                     lastW = w
                     lastH = h
-                    // Soft radial brand atmospheric bloom inside the glass
+                    // Vivid radial brand atmospheric bloom inside the glass
                     bloomPaint.shader = android.graphics.RadialGradient(
-                        w * 0.82f, h * 0.22f, kotlin.math.max(w, h) * 0.92f,
-                        GlassTheme.withAlpha(accentColor, if (isDark) 0.34f else 0.20f),
+                        w * 0.78f, h * 0.20f, kotlin.math.max(w, h) * 0.96f,
+                        GlassTheme.withAlpha(accentColor, if (isDark) 0.52f else 0.30f),
                         0x00000000,
                         android.graphics.Shader.TileMode.CLAMP
                     )
-                    // Subtle overhead studio light wash (top-to-bottom)
+                    // Polished sapphire glass overhead studio reflection
                     sheenPaint.shader = android.graphics.LinearGradient(
-                        0f, 0f, 0f, h,
+                        0f, 0f, 0f, h * 0.70f,
                         intArrayOf(
-                            if (isDark) 0x26F4F1EA else 0x28FFFFFF,
-                            if (isDark) 0x0AF4F1EA else 0x0AFFFFFF,
+                            if (isDark) 0x48FFFFFF else 0x52FFFFFF,
+                            if (isDark) 0x16FFFFFF else 0x1CFFFFFF,
                             0x00000000
                         ),
-                        floatArrayOf(0f, 0.42f, 1f),
+                        floatArrayOf(0f, 0.36f, 1f),
                         android.graphics.Shader.TileMode.CLAMP
                     )
-                    // Razor-thin top-edge specular light filament (not a box border!)
-                    val inset = dpF(16f).coerceAtMost(w * 0.22f)
+                    // Prismatic Liquid Glass rim: bright ivory top-left -> soft platinum -> brand accent bottom-right
+                    rimPaint.shader = android.graphics.LinearGradient(
+                        0f, 0f, w, h,
+                        intArrayOf(
+                            if (isDark) 0xF5FFFFFF.toInt() else 0xFFFFFFFF.toInt(),
+                            if (isDark) 0x80F4F1EA.toInt() else 0xAAFFFFFF.toInt(),
+                            GlassTheme.withAlpha(accentColor, if (isDark) 0.92f else 0.78f)
+                        ),
+                        floatArrayOf(0f, 0.45f, 1f),
+                        android.graphics.Shader.TileMode.CLAMP
+                    )
+                    // Top-edge luminous specular filament
+                    val inset = dpF(18f).coerceAtMost(w * 0.20f)
                     filamentPaint.shader = android.graphics.LinearGradient(
                         inset, 0f, w - inset, 0f,
                         intArrayOf(
-                            0x00F4F1EA,
-                            if (isDark) 0xD8F4F1EA.toInt() else GlassTheme.ACCENT_AZURE,
-                            0x00F4F1EA
+                            0x00FFFFFF,
+                            0xF5FFFFFF.toInt(),
+                            0x00FFFFFF
                         ),
                         floatArrayOf(0f, 0.5f, 1f),
                         android.graphics.Shader.TileMode.CLAMP
@@ -2478,8 +2504,10 @@ class MainActivity : Activity() {
                 }
                 canvas.drawRoundRect(rectF, radiusPx, radiusPx, bloomPaint)
                 canvas.drawRoundRect(rectF, radiusPx, radiusPx, sheenPaint)
-                val inset = dpF(16f).coerceAtMost(w * 0.22f)
-                canvas.drawRect(inset, 0f, w - inset, dpF(2f), filamentPaint)
+                val rimR = (radiusPx - halfStroke).coerceAtLeast(1f)
+                canvas.drawRoundRect(rimRectF, rimR, rimR, rimPaint)
+                val inset = dpF(18f).coerceAtMost(w * 0.20f)
+                canvas.drawRect(inset, 0f, w - inset, dpF(2.5f), filamentPaint)
             }
         }.apply {
             alpha = 0f
@@ -2596,15 +2624,15 @@ class MainActivity : Activity() {
         val minimalBg = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             if (isDark) {
-                intArrayOf(0xEB22252E.toInt(), 0xEE151820.toInt(), 0xF20E1016.toInt())
+                intArrayOf(0xAA242A3A.toInt(), 0xBE131722.toInt(), 0xCC0A0D14.toInt())
             } else {
-                intArrayOf(0xEBFFFFFF.toInt(), 0xE6EFF3FA.toInt(), 0xE2E5ECF6.toInt())
+                intArrayOf(0xCCFFFFFF.toInt(), 0xC4EFF3FA.toInt(), 0xBCE2EAF6.toInt())
             }
         ).apply {
             cornerRadius = radius
             setStroke(
-                dp(if (isMovingThis) 1.6f else 1f),
-                if (isMovingThis) 0xB8F4F1EA.toInt() else (if (isDark) 0x16F4F1EA else 0x22101D2E)
+                dp(if (isMovingThis) 1.8f else 1.2f),
+                if (isMovingThis) 0xD8F4F1EA.toInt() else (if (isDark) 0x32FFFFFF else 0x38101D2E)
             )
         }
 
@@ -2744,8 +2772,14 @@ class MainActivity : Activity() {
                 .setDuration(180L)
                 .start()
 
-            v.elevation = dpF(if (hasFocus) 20f else 2f)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.07f, liftDp = 6f, keyCode = lastDpadKeyCode)
+            v.elevation = dpF(if (hasFocus) 24f else 2f)
+            GlassTheme.animateFocus(
+                v, hasFocus,
+                scaleUp = 1.12f,
+                liftDp = 9f,
+                keyCode = lastDpadKeyCode,
+                parallaxChild = content
+            )
 
             if (hasFocus) {
                 elasticFocusOverlay.hide()
