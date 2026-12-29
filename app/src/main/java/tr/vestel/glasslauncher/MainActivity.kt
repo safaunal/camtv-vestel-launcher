@@ -28,6 +28,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.animation.LinearInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -393,13 +395,23 @@ class MainActivity : Activity() {
             if (reorderingPkg != null && !isVolKey) {
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        soundEngine.playFocusTick()
-                        stepReorder(-1)
+                        val moved = stepReorder(-1)
+                        if (moved) {
+                            soundEngine.playFocusTick(event.keyCode)
+                        } else {
+                            soundEngine.playEdgeBump()
+                            currentFocus?.let { triggerEdgeElasticRebound(it, event.keyCode) }
+                        }
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        soundEngine.playFocusTick()
-                        stepReorder(1)
+                        val moved = stepReorder(1)
+                        if (moved) {
+                            soundEngine.playFocusTick(event.keyCode)
+                        } else {
+                            soundEngine.playEdgeBump()
+                            currentFocus?.let { triggerEdgeElasticRebound(it, event.keyCode) }
+                        }
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
@@ -409,8 +421,13 @@ class MainActivity : Activity() {
                             else -> 0
                         }
                         if (cols > 0) {
-                            soundEngine.playFocusTick()
-                            stepReorder(-cols)
+                            val moved = stepReorder(-cols)
+                            if (moved) {
+                                soundEngine.playFocusTick(event.keyCode)
+                            } else {
+                                soundEngine.playEdgeBump()
+                                currentFocus?.let { triggerEdgeElasticRebound(it, event.keyCode) }
+                            }
                         }
                         return true
                     }
@@ -421,8 +438,13 @@ class MainActivity : Activity() {
                             else -> 0
                         }
                         if (cols > 0) {
-                            soundEngine.playFocusTick()
-                            stepReorder(cols)
+                            val moved = stepReorder(cols)
+                            if (moved) {
+                                soundEngine.playFocusTick(event.keyCode)
+                            } else {
+                                soundEngine.playEdgeBump()
+                                currentFocus?.let { triggerEdgeElasticRebound(it, event.keyCode) }
+                            }
                         }
                         return true
                     }
@@ -467,25 +489,101 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            when (event.keyCode) {
+            val isDpadDirection = when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_DPAD_RIGHT,
                 KeyEvent.KEYCODE_DPAD_UP,
-                KeyEvent.KEYCODE_DPAD_DOWN -> soundEngine.playFocusTick()
-                KeyEvent.KEYCODE_DPAD_CENTER,
-                KeyEvent.KEYCODE_ENTER -> if (event.repeatCount == 0) soundEngine.playSelectClick()
+                KeyEvent.KEYCODE_DPAD_DOWN -> true
+                else -> false
+            }
+            if (isDpadDirection) {
+                val prevFocus = currentFocus
+                val handled = super.dispatchKeyEvent(event)
+                val newFocus = currentFocus
+                if (prevFocus != null) {
+                    if (handled && newFocus !== prevFocus && newFocus != null) {
+                        soundEngine.playFocusTick(event.keyCode)
+                    } else if (prevFocus !is android.widget.EditText) {
+                        soundEngine.playEdgeBump()
+                        triggerEdgeElasticRebound(prevFocus, event.keyCode)
+                    }
+                } else if (newFocus != null) {
+                    soundEngine.playFocusTick(event.keyCode)
+                }
+                return true
+            }
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
+                if (event.repeatCount == 0) soundEngine.playSelectClick()
             }
         }
         return super.dispatchKeyEvent(event)
     }
 
+    private var lastReboundTime: Long = 0L
+
+    /**
+     * Apple tvOS / PS5 tactile boundary micro-rebound:
+     * When reaching a screen or shelf limit, physically nudges the focused view by 3.5dp
+     * and recoils with mass-damped spring physics (135ms total duration, zero GC allocation).
+     */
+    private fun triggerEdgeElasticRebound(view: View, keyCode: Int) {
+        if (!view.isAttachedToWindow) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastReboundTime < 135L) return
+        lastReboundTime = now
+
+        val nudgePx = dpF(3.5f)
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                view.animate().translationX(-nudgePx).setDuration(45L)
+                    .setInterpolator(LinearInterpolator())
+                    .withEndAction {
+                        view.animate().translationX(0f).setDuration(90L)
+                            .setInterpolator(OvershootInterpolator(1.2f))
+                            .start()
+                    }.start()
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                view.animate().translationX(nudgePx).setDuration(45L)
+                    .setInterpolator(LinearInterpolator())
+                    .withEndAction {
+                        view.animate().translationX(0f).setDuration(90L)
+                            .setInterpolator(OvershootInterpolator(1.2f))
+                            .start()
+                    }.start()
+            }
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                val curY = view.translationY
+                view.animate().translationY(curY - nudgePx).setDuration(45L)
+                    .setInterpolator(LinearInterpolator())
+                    .withEndAction {
+                        view.animate().translationY(curY).setDuration(90L)
+                            .setInterpolator(OvershootInterpolator(1.2f))
+                            .start()
+                    }.start()
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                val curY = view.translationY
+                view.animate().translationY(curY + nudgePx).setDuration(45L)
+                    .setInterpolator(LinearInterpolator())
+                    .withEndAction {
+                        view.animate().translationY(curY).setDuration(90L)
+                            .setInterpolator(OvershootInterpolator(1.2f))
+                            .start()
+                    }.start()
+            }
+        }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (reorderingPkg != null) {
+            soundEngine.playDismiss()
             exitReorderMode()
             return
         }
         if (ambientOverlay.visibility == View.VISIBLE) {
+            soundEngine.playDismiss()
             exitAmbientMode()
             return
         }
@@ -494,6 +592,7 @@ class MainActivity : Activity() {
             return
         }
         if (activeTab != HomeTab.FOR_YOU) {
+            soundEngine.playDismiss()
             switchTab(HomeTab.FOR_YOU, focusContent = true)
             return
         }
@@ -620,16 +719,16 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun stepReorder(delta: Int) {
-        val key = reorderingPkg ?: return
+    private fun stepReorder(delta: Int): Boolean {
+        val key = reorderingPkg ?: return false
         val kind = reorderingKind ?: ReorderKind.PINNED_APP
-        when (kind) {
+        return when (kind) {
             ReorderKind.PINNED_APP -> {
                 val mutable = pinnedApps.toMutableList()
                 val idx = mutable.indexOfFirst { it.packageName == key }
-                if (idx < 0) return
+                if (idx < 0) return false
                 val targetIdx = (idx + delta).coerceIn(0, mutable.size - 1)
-                if (targetIdx == idx) return
+                if (targetIdx == idx) return false
                 val row = tilesRow
                 val before = if (row != null) captureCardPositions(row, "pin_") else emptyMap()
                 val item = mutable.removeAt(idx)
@@ -639,13 +738,14 @@ class MainActivity : Activity() {
                 renderObsidianTiles()
                 if (row != null) animateReorderFlip(row, "pin_", "pin_$key", before, floatDp = 10f, movingScale = 1.07f)
                 focusTileByPackage(key)
+                true
             }
             ReorderKind.INPUT -> {
                 val mutable = tvInputs.toMutableList()
                 val idx = mutable.indexOfFirst { it.id == key }
-                if (idx < 0) return
+                if (idx < 0) return false
                 val targetIdx = (idx + delta).coerceIn(0, mutable.size - 1)
-                if (targetIdx == idx) return
+                if (targetIdx == idx) return false
                 val oldContent = tabContentHost.getChildAt(0) ?: tabContentHost
                 val before = captureCardPositions(oldContent, "input_")
                 val item = mutable.removeAt(idx)
@@ -656,13 +756,14 @@ class MainActivity : Activity() {
                 val newContent = tabContentHost.getChildAt(0) ?: tabContentHost
                 animateReorderFlip(newContent, "input_", "input_$key", before, floatDp = 3f, movingScale = 1.04f)
                 focusViewByTag(tabContentHost, "input_$key")
+                true
             }
             ReorderKind.GRID_APP -> {
                 val all = getOrderedAllApps().toMutableList()
                 val idx = all.indexOfFirst { it.packageName == key }
-                if (idx < 0) return
+                if (idx < 0) return false
                 val targetIdx = (idx + delta).coerceIn(0, all.size - 1)
-                if (targetIdx == idx) return
+                if (targetIdx == idx) return false
                 val savedScrollY = appsScrollView?.scrollY ?: 0
                 val oldGrid: View = appsGridLayout ?: tabContentHost.getChildAt(0) ?: tabContentHost
                 val before = captureCardPositions(oldGrid, "grid_")
@@ -675,6 +776,7 @@ class MainActivity : Activity() {
                 animateReorderFlip(newGrid, "grid_", "grid_$key", before, floatDp = 3f, movingScale = 1.04f)
                 focusViewByTag(tabContentHost, "grid_$key")
                 appsScrollView?.post { appsScrollView?.scrollTo(0, savedScrollY) }
+                true
             }
         }
     }
@@ -1643,6 +1745,7 @@ class MainActivity : Activity() {
             return
         }
         activeTab = tab
+        soundEngine.playTabSwitch()
         updateNavTabVisuals()
         renderActiveTab(focusContent)
     }
@@ -3630,6 +3733,7 @@ class MainActivity : Activity() {
     }
 
     private fun openModal(cardView: View, initialFocus: View?) {
+        soundEngine.playSelectClick()
         applyUrbanistRecursive(cardView)
         lastFocusedBeforeModal = currentFocus
         elasticFocusOverlay.hide()
@@ -3669,6 +3773,7 @@ class MainActivity : Activity() {
     }
 
     private fun openRightDrawerModal(drawerView: View, widthDp: Float, initialFocus: View?) {
+        soundEngine.playSelectClick()
         applyUrbanistRecursive(drawerView)
         lastFocusedBeforeModal = currentFocus
         elasticFocusOverlay.hide()
@@ -3719,6 +3824,7 @@ class MainActivity : Activity() {
     }
 
     private fun closeModal() {
+        soundEngine.playDismiss()
         overlayHost.animate().alpha(0f).setDuration(140L).withEndAction {
             overlayHost.removeAllViews()
             overlayHost.visibility = View.GONE
