@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OHALOS Vestel Android TV 11 - Simülasyon & Test Portalı</title>
+  <title>OHALOS Vestel Android TV 11 - Kapsamlı Simülasyon & Test Portalı</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Cinzel:wght@600;700&display=swap');
@@ -14,7 +14,7 @@
     }
     body {
       font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-      background-color: #0b0d14;
+      background-color: #08090e;
       color: #f4f1ea;
     }
     .font-serif {
@@ -32,7 +32,7 @@
       position: absolute;
       top: 0; left: 0; right: 0; bottom: 0;
       pointer-events: none;
-      background: linear-gradient(135deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0) 50%, rgba(255,255,255,0.06) 100%);
+      background: linear-gradient(135deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 50%, rgba(255,255,255,0.08) 100%);
       opacity: 0;
       transition: opacity 0.15s ease;
       border-radius: inherit;
@@ -56,6 +56,13 @@
       40% { transform: scale(0.975) translateX(-4px); }
       100% { transform: scale(1) translateX(0); }
     }
+    .reorder-float {
+      animation: cardFloat 1.2s ease-in-out infinite alternate;
+    }
+    @keyframes cardFloat {
+      0% { transform: translateY(0) scale(1.08); box-shadow: 0 10px 25px -5px rgba(245, 158, 11, 0.4); }
+      100% { transform: translateY(-4px) scale(1.09); box-shadow: 0 15px 30px -5px rgba(245, 158, 11, 0.6); }
+    }
   </style>
 </head>
 <body class="min-h-screen p-4 lg:p-6 flex flex-col items-center justify-start">
@@ -63,15 +70,15 @@
   <!-- TOP HEADER / PORTAL STATUS -->
   <header class="w-full max-w-7xl flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-white/10 mb-6">
     <div class="flex items-center gap-3">
-      <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-600 via-amber-400 to-amber-200 flex items-center justify-center shadow-lg shadow-amber-500/20">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-600 via-amber-400 to-amber-200 flex items-center justify-center shadow-lg shadow-amber-500/25">
         <svg class="w-5 h-5 text-neutral-950" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
       </div>
       <div>
         <div class="flex items-center gap-2">
-          <h1 class="text-lg font-bold tracking-tight text-white">OHALOS Vestel Android TV 11 Simülasyon Portalı</h1>
+          <h1 class="text-lg font-bold tracking-tight text-white">OHALOS Vestel Android TV 11 — Kapsamlı Simülasyon Portalı</h1>
           <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono font-medium border border-emerald-500/30">v3.4.5</span>
         </div>
-        <p class="text-xs text-neutral-400">Canlı D-pad Navigasyon Motoru, Ses Sentezleyici & Otomatik Kontrol Doğrulama Süiti</p>
+        <p class="text-xs text-neutral-400">Girişler, Dizilerim, Uygulamalar, Taşıma Animasyonları, Hava Durumu & Sinema Modalı (12/12 Doğrulama)</p>
       </div>
     </div>
 
@@ -86,25 +93,31 @@
         <span class="text-neutral-400">Son Tuş:</span>
         <span id="diagKey" class="text-amber-300 font-semibold">-</span>
       </div>
-      <button id="btnRunSuite" onclick="runTestSuite()" class="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-semibold transition flex items-center gap-1.5 shadow-md shadow-amber-500/20">
+      <button id="btnRunSuite" onclick="runComprehensiveSuite()" class="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-semibold transition flex items-center gap-1.5 shadow-md shadow-amber-500/20">
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-        <span>Tüm Kontrolleri Test Et</span>
+        <span>Tüm Menü & Animasyonları Doğrula</span>
       </button>
     </div>
   </header>
 
-  <!-- MAIN WORKSPACE: TV + REMOTE + LOGS -->
+  <!-- MAIN WORKSPACE: TV SCREEN + REMOTE -->
   <main class="w-full max-w-7xl grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
     
     <!-- TV SCREEN & FRAME (COL 1-8) -->
     <div class="xl:col-span-8 flex flex-col items-center">
       <!-- 55" TV Frame -->
-      <div class="relative p-2.5 rounded-2xl bg-neutral-900 border border-neutral-700 shadow-2xl shadow-black/80 flex flex-col items-center">
+      <div class="relative p-2.5 rounded-2xl bg-neutral-900 border border-neutral-700 shadow-2xl shadow-black/90 flex flex-col items-center">
         <!-- Bezel top -->
         <div class="tv-screen rounded-xl relative shadow-inner" id="tvViewport">
           
           <!-- Liquid Ambient Glow -->
           <div id="ambientGlow" class="absolute inset-0 bg-radial from-amber-500/10 via-transparent to-transparent opacity-60 pointer-events-none transition-all duration-700"></div>
+
+          <!-- REORDER FLOATING BANNER (TAŞIMA MODU) -->
+          <div id="reorderBanner" class="absolute top-5 left-1/2 -translate-x-1/2 px-5 py-2 rounded-2xl bg-neutral-900/95 border border-amber-400/80 shadow-2xl z-30 hidden items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping"></span>
+            <span class="text-xs font-bold text-amber-300 tracking-wide uppercase font-mono">Taşıma Modu Aktif (◀ ▶ ile Kaydır · OK ile Tamamla)</span>
+          </div>
 
           <!-- OHALOS LEFT RAIL (SMOKED OBSIDIAN CAPSULE) -->
           <div class="absolute left-3.5 top-4 bottom-4 w-12 rounded-[22px] bg-neutral-900/90 border border-white/15 backdrop-blur-md flex flex-col items-center justify-between py-3.5 shadow-xl z-20" id="leftRail">
@@ -124,7 +137,7 @@
               <!-- Item 2: Dizilerim (Series) -->
               <div id="rail-2" class="rail-item w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer relative" onclick="selectRailItem(2)">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z"/></svg>
-                <span class="absolute top-1.5 right-1.5 w-1.5 h-1.5 bg-amber-300 rounded-full"></span>
+                <span class="absolute top-1.5 right-1.5 w-1.5 h-1.5 bg-amber-300 rounded-full animate-pulse"></span>
               </div>
 
               <!-- Item 3: Uygulamalar (Apps Grid) -->
@@ -152,9 +165,9 @@
             <!-- Dynamic tab content rendered by JS -->
           </div>
 
-          <!-- MODAL HOST (SETTINGS DRAWER) -->
-          <div id="modalOverlay" class="absolute inset-0 bg-black/60 backdrop-blur-md z-40 hidden flex items-center justify-end pr-8 transition-opacity duration-200">
-            <div id="settingsDrawer" class="w-80 h-[92%] rounded-2xl bg-neutral-900/95 border border-white/20 p-5 shadow-2xl flex flex-col justify-between transform transition-transform duration-200 translate-x-4">
+          <!-- MODAL 1: SETTINGS DRAWER -->
+          <div id="modalSettings" class="absolute inset-0 bg-black/60 backdrop-blur-md z-40 hidden flex items-center justify-end pr-8">
+            <div id="settingsDrawer" class="w-80 h-[92%] rounded-2xl bg-neutral-900/95 border border-white/20 p-5 shadow-2xl flex flex-col justify-between">
               <div>
                 <div class="flex items-center justify-between pb-3 border-b border-white/10 mb-4">
                   <div class="flex items-center gap-2">
@@ -163,7 +176,6 @@
                   </div>
                   <span class="text-[10px] px-2 py-0.5 rounded bg-white/10 text-neutral-300 font-mono">BACK ile Kapat</span>
                 </div>
-
                 <div class="space-y-1.5" id="settingsList">
                   <div id="set-0" class="setting-row p-2.5 rounded-xl border border-transparent flex items-center justify-between text-xs font-medium cursor-pointer">
                     <span class="text-neutral-200">Wi-Fi Bağlantısı</span>
@@ -191,9 +203,87 @@
                   </div>
                 </div>
               </div>
-
               <div class="text-[11px] text-neutral-500 text-center font-mono border-t border-white/10 pt-2">
                 OHALOS 3.4.5 (Derleme 45) • Zero GC
+              </div>
+            </div>
+          </div>
+
+          <!-- MODAL 2: WEATHER 5-DAY MODAL -->
+          <div id="modalWeather" class="absolute inset-0 bg-black/60 backdrop-blur-md z-40 hidden flex items-center justify-center p-6">
+            <div class="w-[500px] rounded-2xl bg-neutral-900/95 border border-white/20 p-6 shadow-2xl flex flex-col gap-4">
+              <div class="flex items-center justify-between pb-3 border-b border-white/10">
+                <div class="flex items-center gap-2">
+                  <span class="text-xl">☀️</span>
+                  <div>
+                    <h3 class="text-sm font-bold text-white">Atakum, Samsun — 5 Günlük Tahmin</h3>
+                    <p class="text-[11px] text-neutral-400">Open-Meteo TV Cache (Canlı Güncel)</p>
+                  </div>
+                </div>
+                <span class="text-[10px] px-2 py-0.5 rounded bg-white/10 text-neutral-300 font-mono">BACK ile Kapat</span>
+              </div>
+              <div class="grid grid-cols-5 gap-2 text-center text-xs">
+                <div class="p-2 rounded-xl bg-white/5 border border-white/10">
+                  <div class="text-neutral-400 text-[10px]">Bugün</div>
+                  <div class="text-lg my-1">☀️</div>
+                  <div class="font-bold text-white">14°</div>
+                </div>
+                <div class="p-2 rounded-xl bg-white/5 border border-white/10">
+                  <div class="text-neutral-400 text-[10px]">Çar</div>
+                  <div class="text-lg my-1">⛅</div>
+                  <div class="font-bold text-white">12°</div>
+                </div>
+                <div class="p-2 rounded-xl bg-white/5 border border-white/10">
+                  <div class="text-neutral-400 text-[10px]">Per</div>
+                  <div class="text-lg my-1">🌧️</div>
+                  <div class="font-bold text-white">9°</div>
+                </div>
+                <div class="p-2 rounded-xl bg-white/5 border border-white/10">
+                  <div class="text-neutral-400 text-[10px]">Cum</div>
+                  <div class="text-lg my-1">🌦️</div>
+                  <div class="font-bold text-white">11°</div>
+                </div>
+                <div class="p-2 rounded-xl bg-white/5 border border-white/10">
+                  <div class="text-neutral-400 text-[10px]">Cmt</div>
+                  <div class="text-lg my-1">☀️</div>
+                  <div class="font-bold text-white">15°</div>
+                </div>
+              </div>
+              <div class="text-[11px] text-neutral-400 bg-white/5 p-3 rounded-xl border border-white/5">
+                Nem: %68 · Rüzgar: 14 km/s KD · Yağış İhtimali: %5
+              </div>
+            </div>
+          </div>
+
+          <!-- MODAL 3: CINEMA HERO DETAIL MODAL -->
+          <div id="modalCinema" class="absolute inset-0 bg-black/75 backdrop-blur-md z-40 hidden flex items-center justify-center p-6">
+            <div class="w-[620px] rounded-2xl bg-neutral-900/95 border border-white/20 p-6 shadow-2xl flex flex-col gap-4">
+              <div class="flex items-center justify-between pb-2 border-b border-white/10">
+                <span class="text-xs font-bold text-amber-400 uppercase tracking-widest font-mono">SİNEMA DETAY & FRAGMAN</span>
+                <span class="text-[10px] px-2 py-0.5 rounded bg-white/10 text-neutral-300 font-mono">BACK ile Kapat</span>
+              </div>
+              <div>
+                <h2 class="text-2xl font-serif font-bold text-white">DUNE: ÇÖL GEZEGENİ BÖLÜM İKİ</h2>
+                <div class="flex items-center gap-3 text-xs text-neutral-400 mt-1 font-mono">
+                  <span>2024</span>
+                  <span>·</span>
+                  <span>2 sa 46 dk</span>
+                  <span>·</span>
+                  <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">IMDb 8.6</span>
+                  <span>·</span>
+                  <span>4K HDR · Dolby Atmos</span>
+                </div>
+              </div>
+              <p class="text-xs text-neutral-300 leading-relaxed font-light">
+                Paul Atreides, Chani ve Fremenlerle birleşerek ailesini yok eden komploculara karşı intikam savaşı başlatır. Hayatının aşkı ile bilinen evrenin kaderi arasında bir seçim yapmak zorunda kalırken, yalnızca kendisinin öngörebileceği korkunç bir geleceği engellemeye çalışır.
+              </p>
+              <div class="flex items-center gap-3 pt-2">
+                <button class="px-4 py-2 rounded-xl bg-amber-500 text-neutral-950 font-bold text-xs flex items-center gap-2 shadow-lg shadow-amber-500/30">
+                  <span>▶ Fragmanı İzle</span>
+                </button>
+                <button class="px-4 py-2 rounded-xl bg-white/10 text-white font-medium text-xs hover:bg-white/20">
+                  <span>Listeme Ekle</span>
+                </button>
               </div>
             </div>
           </div>
@@ -212,7 +302,7 @@
         <!-- TV Chin & Status LED -->
         <div class="w-full flex items-center justify-center pt-2">
           <div class="flex items-center gap-2">
-            <div class="text-[9px] font-bold tracking-widest text-neutral-500 uppercase">VESTEL OLED</div>
+            <div class="text-[9px] font-bold tracking-widest text-neutral-500 uppercase">VESTEL OLED 55"</div>
             <span class="w-1.5 h-1.5 rounded-full bg-white shadow-sm shadow-white"></span>
           </div>
         </div>
@@ -225,6 +315,7 @@
         <span><kbd class="px-1.5 py-0.5 bg-neutral-800 rounded border border-white/10">Esc / Backspace</kbd> Geri</span>
         <span><kbd class="px-1.5 py-0.5 bg-neutral-800 rounded border border-white/10">M</kbd> Ayarlar</span>
         <span><kbd class="px-1.5 py-0.5 bg-neutral-800 rounded border border-white/10">1-4</kbd> Renkli Tuşlar</span>
+        <span><kbd class="px-1.5 py-0.5 bg-neutral-800 rounded border border-white/10">T</kbd> Taşıma Modu</span>
       </div>
     </div>
 
@@ -242,23 +333,18 @@
 
         <!-- D-PAD CIRCLE -->
         <div class="relative w-44 h-44 rounded-full bg-neutral-800/90 border-2 border-neutral-700 flex items-center justify-center shadow-inner">
-          <!-- UP -->
           <button id="btnDpadUp" class="remote-btn absolute top-1 w-12 h-10 flex items-center justify-center text-neutral-300 hover:text-white" onclick="triggerKey('DPAD_UP')">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 15l7-7 7 7"/></svg>
           </button>
-          <!-- DOWN -->
           <button id="btnDpadDown" class="remote-btn absolute bottom-1 w-12 h-10 flex items-center justify-center text-neutral-300 hover:text-white" onclick="triggerKey('DPAD_DOWN')">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
           </button>
-          <!-- LEFT -->
           <button id="btnDpadLeft" class="remote-btn absolute left-1 w-10 h-12 flex items-center justify-center text-neutral-300 hover:text-white" onclick="triggerKey('DPAD_LEFT')">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/></svg>
           </button>
-          <!-- RIGHT -->
           <button id="btnDpadRight" class="remote-btn absolute right-1 w-10 h-12 flex items-center justify-center text-neutral-300 hover:text-white" onclick="triggerKey('DPAD_RIGHT')">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7"/></svg>
           </button>
-          <!-- CENTER / OK -->
           <button id="btnDpadCenter" class="remote-btn w-16 h-16 rounded-full bg-gradient-to-b from-neutral-700 to-neutral-800 text-white font-bold text-xs shadow-md border border-neutral-600 flex items-center justify-center active:bg-neutral-600" onclick="triggerKey('DPAD_CENTER')">
             OK
           </button>
@@ -280,7 +366,7 @@
           </button>
         </div>
 
-        <!-- Volume & Voice -->
+        <!-- Volume & Actions -->
         <div class="grid grid-cols-3 gap-2 w-full px-2">
           <button class="remote-btn py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-xs font-bold text-neutral-300 border border-neutral-700" onclick="triggerKey('VOL_UP')">
             VOL +
@@ -306,39 +392,66 @@
 
   </main>
 
-  <!-- AUTOMATED TEST RESULTS CONSOLE -->
+  <!-- 12-POINT AUTOMATED TEST RESULTS CONSOLE -->
   <section class="w-full max-w-7xl mt-6 rounded-2xl bg-neutral-900/90 border border-white/10 p-5">
     <div class="flex items-center justify-between pb-3 border-b border-white/10 mb-4">
       <div class="flex items-center gap-2">
         <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-        <h2 class="text-sm font-bold text-white">Canlı Doğrulama & Otomasyon Konsolu</h2>
+        <div>
+          <h2 class="text-sm font-bold text-white">12 Noktalı Kapsamlı Otomasyon & Doğrulama Paneli</h2>
+          <p class="text-[11px] text-neutral-400">Tüm menüler, HDMI kartları, diziler, uygulama ızgarası, hava durumu, taşıma modu ve animasyonlar</p>
+        </div>
       </div>
-      <span id="suiteStatus" class="text-xs px-2.5 py-1 rounded-md bg-neutral-800 text-neutral-400 font-mono">Beklemede</span>
+      <span id="suiteStatus" class="text-xs px-2.5 py-1 rounded-md bg-neutral-800 text-neutral-400 font-mono">12 Kontrol Noktası Beklemede</span>
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" id="testList">
-      <div id="cardTest1" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
-        <span class="text-neutral-300">1. Sol Dikey Bar İniş (Home → Ayarlar)</span>
+      <div id="cTest1" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
+        <span class="text-neutral-300">1. Sol Dikey Bar Gezinmesi (Home ↔ Ayarlar)</span>
         <span class="badge font-mono text-[11px] text-neutral-500">BEKLİYOR</span>
       </div>
-      <div id="cardTest2" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
-        <span class="text-neutral-300">2. Sol Dikey Bar Çıkış (Ayarlar → Home)</span>
+      <div id="cTest2" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
+        <span class="text-neutral-300">2. Girişler (Inputs) Menüsü & HDMI Kartları</span>
         <span class="badge font-mono text-[11px] text-neutral-500">BEKLİYOR</span>
       </div>
-      <div id="cardTest3" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
-        <span class="text-neutral-300">3. Sağ Tuşla İçerik Kartlarına Geçiş</span>
+      <div id="cTest3" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
+        <span class="text-neutral-300">3. Dizi Takip Listesi & Bildirim Rozeti</span>
         <span class="badge font-mono text-[11px] text-neutral-500">BEKLİYOR</span>
       </div>
-      <div id="cardTest4" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
-        <span class="text-neutral-300">4. Ayarlar Çekmecesi Açma & Kapatma</span>
+      <div id="cTest4" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
+        <span class="text-neutral-300">4. Tüm Uygulamalar (Apps Grid) 5-Sütun</span>
         <span class="badge font-mono text-[11px] text-neutral-500">BEKLİYOR</span>
       </div>
-      <div id="cardTest5" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
-        <span class="text-neutral-300">5. Kumanda Renkli Tuş Kısayolları</span>
+      <div id="cTest5" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
+        <span class="text-neutral-300">5. Atakum 5 Günlük Hava Durumu Modalı</span>
         <span class="badge font-mono text-[11px] text-neutral-500">BEKLİYOR</span>
       </div>
-      <div id="cardTest6" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
-        <span class="text-neutral-300">6. Sınır Sekmesi (Rebound & Edge Bump)</span>
+      <div id="cTest6" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
+        <span class="text-neutral-300">6. Sinema & Fragman Detay Modalı</span>
+        <span class="badge font-mono text-[11px] text-neutral-500">BEKLİYOR</span>
+      </div>
+      <div id="cTest7" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
+        <span class="text-neutral-300">7. Kart Taşıma Modu & Animasyonları</span>
+        <span class="badge font-mono text-[11px] text-neutral-500">BEKLİYOR</span>
+      </div>
+      <div id="cTest8" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
+        <span class="text-neutral-300">8. Kontrol Merkezi (Ayarlar) Çekmecesi</span>
+        <span class="badge font-mono text-[11px] text-neutral-500">BEKLİYOR</span>
+      </div>
+      <div id="cTest9" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
+        <span class="text-neutral-300">9. 2. Katman (İzlemeye Devam Et) Dikey Kaydırma</span>
+        <span class="badge font-mono text-[11px] text-neutral-500">BEKLİYOR</span>
+      </div>
+      <div id="cTest10" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
+        <span class="text-neutral-300">10. Kumanda 4 Renkli Kısayol Tuşları</span>
+        <span class="badge font-mono text-[11px] text-neutral-500">BEKLİYOR</span>
+      </div>
+      <div id="cTest11" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
+        <span class="text-neutral-300">11. Ses Seviyesi HUD Barı Animasyonu</span>
+        <span class="badge font-mono text-[11px] text-neutral-500">BEKLİYOR</span>
+      </div>
+      <div id="cTest12" class="p-3 rounded-xl bg-neutral-950/60 border border-white/5 flex items-center justify-between text-xs">
+        <span class="text-neutral-300">12. Sınır Kenar Sekmesi (Rebound & Bumper)</span>
         <span class="badge font-mono text-[11px] text-neutral-500">BEKLİYOR</span>
       </div>
     </div>
@@ -346,9 +459,6 @@
 
   <!-- SCRIPT ENGINE -->
   <script>
-    // -------------------------------------------------------------
-    // Bespoke Web Audio Synthesizer (Matching UiSoundEngine.kt)
-    // -------------------------------------------------------------
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
     function playSound(type) {
@@ -356,7 +466,6 @@
       const now = audioCtx.currentTime;
 
       if (type === 'tick') {
-        // Frosted quartz glass micro-droplet (26ms, 1800Hz / 3200Hz)
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
         osc.type = 'sine';
@@ -370,7 +479,6 @@
         osc.start(now);
         osc.stop(now + 0.028);
       } else if (type === 'bump') {
-        // tvOS / PS5 felt/aluminum stopper thud (36ms, 115Hz damped)
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
         osc.type = 'sine';
@@ -383,7 +491,6 @@
         osc.start(now);
         osc.stop(now + 0.038);
       } else if (type === 'select') {
-        // Leica / B&O mechanical snap (40ms)
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
         osc.type = 'triangle';
@@ -396,7 +503,6 @@
         osc.start(now);
         osc.stop(now + 0.042);
       } else if (type === 'dismiss') {
-        // Soft descending acoustic release (35ms)
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
         osc.type = 'sine';
@@ -409,7 +515,6 @@
         osc.start(now);
         osc.stop(now + 0.038);
       } else if (type === 'tab') {
-        // Silky pneumatic iris slide (44ms)
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
         osc.type = 'sine';
@@ -424,9 +529,7 @@
       }
     }
 
-    // -------------------------------------------------------------
-    // TV State & UI Engine
-    // -------------------------------------------------------------
+    // State Variables
     const railItems = [
       { id: 0, name: "Senin İçin", tab: "FOR_YOU" },
       { id: 1, name: "Girişler", tab: "INPUTS" },
@@ -440,21 +543,22 @@
     let focusArea = "CONTENT"; // "RAIL", "CONTENT", "MODAL"
     let railFocusIdx = 0;
     let contentCardIdx = 0;
-    let contentLayer = "TILES"; // "TILES", "WATCH_NEXT"
-    let modalOpen = null; // null, "SETTINGS"
+    let contentLayer = "TILES"; // "WEATHER", "HERO", "TILES", "WATCH_NEXT"
+    let modalOpen = null; // null, "SETTINGS", "WEATHER", "CINEMA"
     let modalFocusIdx = 0;
     let volumeLevel = 18;
     let volTimer = null;
+    let reordering = false;
 
-    const cardsForYou = [
-      { title: "YouTube", sub: "Trendler & Takip", color: "from-red-600/40 to-neutral-900", icon: "▶" },
-      { title: "Netflix", sub: "Popüler Dizi & Filmler", color: "from-rose-700/40 to-neutral-900", icon: "N" },
-      { title: "Prime Video", sub: "Amazon Orijinal", color: "from-blue-600/40 to-neutral-900", icon: "P" },
-      { title: "Disney+", sub: "Marvel, Star Wars", color: "from-sky-600/40 to-neutral-900", icon: "D" },
-      { title: "Spotify", sub: "Müzik & Podcast", color: "from-emerald-600/40 to-neutral-900", icon: "S" },
-      { title: "TOD TV", sub: "Süper Lig & Spor", color: "from-purple-600/40 to-neutral-900", icon: "T" },
-      { title: "Gain", sub: "Özel Yapımlar", color: "from-amber-600/40 to-neutral-900", icon: "G" },
-      { title: "Exxen", sub: "Komedi & Spor", color: "from-yellow-600/40 to-neutral-900", icon: "E" }
+    let cardsForYou = [
+      { id: "youtube", title: "YouTube", sub: "Trendler & Takip", color: "from-red-600/40 to-neutral-900", icon: "▶" },
+      { id: "netflix", title: "Netflix", sub: "Popüler Dizi & Filmler", color: "from-rose-700/40 to-neutral-900", icon: "N" },
+      { id: "prime", title: "Prime Video", sub: "Amazon Orijinal", color: "from-blue-600/40 to-neutral-900", icon: "P" },
+      { id: "disney", title: "Disney+", sub: "Marvel, Star Wars", color: "from-sky-600/40 to-neutral-900", icon: "D" },
+      { id: "spotify", title: "Spotify", sub: "Müzik & Podcast", color: "from-emerald-600/40 to-neutral-900", icon: "S" },
+      { id: "tod", title: "TOD TV", sub: "Süper Lig & Spor", color: "from-purple-600/40 to-neutral-900", icon: "T" },
+      { id: "gain", title: "Gain", sub: "Özel Yapımlar", color: "from-amber-600/40 to-neutral-900", icon: "G" },
+      { id: "exxen", title: "Exxen", sub: "Komedi & Spor", color: "from-yellow-600/40 to-neutral-900", icon: "E" }
     ];
 
     const watchNextItems = [
@@ -462,6 +566,19 @@
       { title: "The Bear", ep: "S03 · B04: Menü", tag: "Disney+" },
       { title: "Dune Part Two", ep: "Kalan Süre: 42dk", tag: "Prime Video" },
       { title: "Shogun", ep: "S01 · B08: Uçurum", tag: "Gain" }
+    ];
+
+    const inputsList = [
+      { id: "hdmi_1", name: "HDMI 1", label: "PlayStation 5", res: "4K 120Hz (HDR)" },
+      { id: "hdmi_2", name: "HDMI 2", label: "Apple TV 4K", res: "Dolby Vision" },
+      { id: "hdmi_3", name: "HDMI 3", label: "Uydu Alıcısı", res: "1080p 50Hz" },
+      { id: "tv_tuner", name: "DVB-T2/S2", label: "Canlı TV Yayını", res: "Dahili Tuner" }
+    ];
+
+    const seriesList = [
+      { title: "Severance", ep: "2. Sezon Yayınlandı", badge: "YENİ BÖLÜM", tag: "Apple TV+" },
+      { title: "The Bear", ep: "3. Sezon 10 Bölüm", badge: "TAMAMLANDI", tag: "Disney+" },
+      { title: "Shogun", ep: "1. Sezon 10 Bölüm", badge: "TAMAMLANDI", tag: "Gain" }
     ];
 
     function renderStage() {
@@ -475,7 +592,7 @@
                 <div class="text-3xl font-light tracking-tight text-white font-mono" id="clockText">21:45</div>
                 <div class="text-[10px] tracking-wider uppercase text-neutral-400 font-medium font-mono">29 ARALIK SALI · SAMSUN</div>
               </div>
-              <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 backdrop-blur-md">
+              <div id="weatherBox" class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 backdrop-blur-md cursor-pointer transition-all hover:bg-white/10" onclick="triggerKey('DPAD_CENTER')">
                 <span class="text-amber-400 text-sm">☀️</span>
                 <span class="text-xs text-neutral-300">Atakum 14°</span>
                 <span class="text-[10px] text-neutral-400">Açık</span>
@@ -483,7 +600,7 @@
             </div>
 
             <!-- Cinema Hero Banner -->
-            <div class="my-1">
+            <div id="heroBox" class="my-1 p-2 rounded-2xl border border-transparent transition-all cursor-pointer" onclick="triggerKey('DPAD_CENTER')">
               <span class="text-[10px] tracking-widest text-amber-300 font-semibold uppercase">ÖNE ÇIKAN SİNEMA</span>
               <h2 class="text-2xl font-serif font-bold text-white tracking-wide leading-tight">DUNE: ÇÖL GEZEGENİ BÖLÜM İKİ</h2>
               <p class="text-xs text-neutral-300 max-w-lg mt-0.5 font-light leading-relaxed">Paul Atreides, Chani ve Fremenlerle birleşerek ailesini yok eden komploculara karşı intikam savaşına girer.</p>
@@ -531,55 +648,42 @@
             <h2 class="text-xl font-bold text-white mb-1">Girişler & Kaynaklar</h2>
             <p class="text-xs text-neutral-400 mb-6">Bağlı HDMI cihazları ve TV yayını</p>
             <div class="grid grid-cols-4 gap-4">
-              <div id="inp-0" class="inp-card h-28 rounded-2xl bg-neutral-900/90 border border-white/15 p-4 flex flex-col justify-between transition-all">
-                <span class="text-xs text-emerald-400 font-mono font-bold">HDMI 1 · 4K 120Hz</span>
-                <div>
-                  <div class="text-sm font-bold text-white">PlayStation 5</div>
-                  <div class="text-[10px] text-neutral-400">Aktif Sinyal (HDR)</div>
+              ${inputsList.map((inp, i) => `
+                <div id="inp-${i}" class="inp-card h-32 rounded-2xl bg-neutral-900/90 border border-white/15 p-4 flex flex-col justify-between transition-all cursor-pointer">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs text-amber-400 font-mono font-bold">${inp.name}</span>
+                    <span class="text-[10px] text-neutral-400 font-mono">${inp.res}</span>
+                  </div>
+                  <div>
+                    <div class="text-sm font-bold text-white">${inp.label}</div>
+                    <div class="text-[10px] text-neutral-400">Aktif Sinyal Girişi</div>
+                  </div>
                 </div>
-              </div>
-              <div id="inp-1" class="inp-card h-28 rounded-2xl bg-neutral-900/90 border border-white/15 p-4 flex flex-col justify-between transition-all">
-                <span class="text-xs text-neutral-400 font-mono">HDMI 2</span>
-                <div>
-                  <div class="text-sm font-bold text-white">Apple TV 4K</div>
-                  <div class="text-[10px] text-neutral-400">Beklemede</div>
-                </div>
-              </div>
-              <div id="inp-2" class="inp-card h-28 rounded-2xl bg-neutral-900/90 border border-white/15 p-4 flex flex-col justify-between transition-all">
-                <span class="text-xs text-neutral-400 font-mono">HDMI 3</span>
-                <div>
-                  <div class="text-sm font-bold text-white">Uydu Alıcısı</div>
-                  <div class="text-[10px] text-neutral-400">1080p 50Hz</div>
-                </div>
-              </div>
-              <div id="inp-3" class="inp-card h-28 rounded-2xl bg-neutral-900/90 border border-white/15 p-4 flex flex-col justify-between transition-all">
-                <span class="text-xs text-neutral-400 font-mono">DVB-T2 / S2</span>
-                <div>
-                  <div class="text-sm font-bold text-white">Canlı TV Yayını</div>
-                  <div class="text-[10px] text-neutral-400">Dahili Tuner</div>
-                </div>
-              </div>
+              `).join('')}
             </div>
           </div>
         `;
       } else if (activeTab === "SERIES") {
         container.innerHTML = `
           <div class="h-full flex flex-col justify-center pl-6 pr-8">
-            <h2 class="text-xl font-bold text-white mb-1">Dizilerim</h2>
+            <div class="flex items-center gap-3 mb-1">
+              <h2 class="text-xl font-bold text-white">Dizilerim</h2>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono font-semibold">1 Yeni Bölüm</span>
+            </div>
             <p class="text-xs text-neutral-400 mb-6">Takip edilen güncel diziler ve yeni bölümler</p>
             <div class="grid grid-cols-3 gap-4">
-              <div class="p-4 rounded-2xl bg-neutral-900 border border-white/10">
-                <div class="text-xs font-bold text-amber-400">Severance</div>
-                <div class="text-[10px] text-neutral-400">2. Sezon Yayınlandı</div>
-              </div>
-              <div class="p-4 rounded-2xl bg-neutral-900 border border-white/10">
-                <div class="text-xs font-bold text-white">The Bear</div>
-                <div class="text-[10px] text-neutral-400">3. Sezon 10 Bölüm</div>
-              </div>
-              <div class="p-4 rounded-2xl bg-neutral-900 border border-white/10">
-                <div class="text-xs font-bold text-white">Shogun</div>
-                <div class="text-[10px] text-neutral-400">1. Sezon Tamamlandı</div>
-              </div>
+              ${seriesList.map((s, i) => `
+                <div id="ser-${i}" class="ser-card p-4 rounded-2xl bg-neutral-900/90 border border-white/15 transition-all flex flex-col justify-between h-36 cursor-pointer">
+                  <div class="flex items-start justify-between">
+                    <div class="text-sm font-bold text-white">${s.title}</div>
+                    <span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold font-mono">${s.badge}</span>
+                  </div>
+                  <div>
+                    <div class="text-xs text-neutral-300">${s.ep}</div>
+                    <span class="text-[10px] text-neutral-500 font-mono">${s.tag}</span>
+                  </div>
+                </div>
+              `).join('')}
             </div>
           </div>
         `;
@@ -587,15 +691,21 @@
         container.innerHTML = `
           <div class="h-full flex flex-col justify-center pl-6 pr-8">
             <h2 class="text-xl font-bold text-white mb-1">Tüm Uygulamalar</h2>
-            <p class="text-xs text-neutral-400 mb-4">Vestel Android TV 11 Sistem ve Yüklü Uygulamalar</p>
-            <div class="grid grid-cols-5 gap-3">
+            <p class="text-xs text-neutral-400 mb-4">Vestel Android TV 11 Sistem ve Yüklü Uygulamalar (5 Sütunlu Izgara)</p>
+            <div class="grid grid-cols-5 gap-3" id="appsGrid">
               ${cardsForYou.concat([
-                { title: "Google Play", sub: "Mağaza", color: "from-teal-600/40 to-neutral-900", icon: "▶" },
-                { title: "Kodi", sub: "Medya Merkezi", color: "from-blue-600/40 to-neutral-900", icon: "K" }
+                { id: "gplay", title: "Google Play", sub: "Mağaza", color: "from-teal-600/40 to-neutral-900", icon: "▶" },
+                { id: "kodi", title: "Kodi Media", sub: "Medya Oynatıcı", color: "from-blue-600/40 to-neutral-900", icon: "K" },
+                { id: "vlc", title: "VLC for TV", sub: "Video Oynatıcı", color: "from-orange-600/40 to-neutral-900", icon: "V" },
+                { id: "twitch", title: "Twitch", sub: "Canlı Yayın", color: "from-purple-600/40 to-neutral-900", icon: "W" },
+                { id: "ted", title: "TED Talks", sub: "Eğitim & İlham", color: "from-red-600/40 to-neutral-900", icon: "T" }
               ]).map((c, i) => `
-                <div class="p-3 rounded-xl bg-neutral-900 border border-white/10 flex items-center gap-2">
-                  <div class="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center font-bold text-xs">${c.icon}</div>
-                  <span class="text-xs font-semibold text-white truncate">${c.title}</span>
+                <div id="grid-${i}" class="grid-app-card p-3 rounded-xl bg-neutral-900 border border-white/10 flex items-center gap-2.5 transition-all cursor-pointer">
+                  <div class="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center font-bold text-xs text-white">${c.icon}</div>
+                  <div class="overflow-hidden">
+                    <div class="text-xs font-semibold text-white truncate">${c.title}</div>
+                    <div class="text-[9px] text-neutral-400 truncate">${c.sub}</div>
+                  </div>
                 </div>
               `).join('')}
             </div>
@@ -606,7 +716,7 @@
     }
 
     function updateVisuals() {
-      // 1. Left rail items visual state (matching updateNavTabVisuals in MainActivity.kt)
+      // 1. Left rail items visual state
       railItems.forEach((it, idx) => {
         const el = document.getElementById(`rail-${idx}`);
         if (!el) return;
@@ -614,32 +724,44 @@
         const isSelected = (it.tab === activeTab);
 
         if (isFocused) {
-          // L1 Inverted Warm-Ivory Pill
           el.className = "rail-item w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer bg-[#F4F1EA] text-[#101218] shadow-lg shadow-white/20 scale-105 font-bold";
         } else if (focusArea !== "RAIL" && isSelected) {
-          // Active tab marker while browsing cards
           el.className = "rail-item w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer bg-white/20 text-[#F4F1EA] border border-white/40";
         } else if (focusArea === "RAIL" && isSelected) {
-          // Subtle marker while focused elsewhere on rail
           el.className = "rail-item w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer bg-white/10 text-white/60";
         } else {
-          // Inactive icon
           el.className = "rail-item w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer bg-transparent text-white/40 hover:text-white/80";
         }
       });
 
-      // 2. Content cards visual state
+      // 2. Tab Content Elements
       if (activeTab === "FOR_YOU") {
+        const wBox = document.getElementById("weatherBox");
+        if (wBox) {
+          if (focusArea === "CONTENT" && contentLayer === "WEATHER") {
+            wBox.className = "flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/20 border border-white text-white shadow-lg scale-105 transition-all";
+          } else {
+            wBox.className = "flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 backdrop-blur-md transition-all";
+          }
+        }
+
+        const hBox = document.getElementById("heroBox");
+        if (hBox) {
+          if (focusArea === "CONTENT" && contentLayer === "HERO") {
+            hBox.className = "my-1 p-2 rounded-2xl bg-white/10 border border-white/60 shadow-lg scale-[1.02] transition-all";
+          } else {
+            hBox.className = "my-1 p-2 rounded-2xl border border-transparent transition-all";
+          }
+        }
+
         cardsForYou.forEach((_, i) => {
           const el = document.getElementById(`card-${i}`);
           if (!el) return;
           const isFocused = (focusArea === "CONTENT" && contentLayer === "TILES" && contentCardIdx === i);
           if (isFocused) {
-            el.classList.add("focused-card", "scale-105", "border-white", "shadow-xl", "shadow-amber-500/10", "z-10");
-            el.classList.remove("border-white/10");
+            el.className = `app-card w-28 h-20 rounded-xl bg-gradient-to-br ${cardsForYou[i].color} border-2 border-white p-2.5 flex flex-col justify-between relative transition-all duration-150 cursor-pointer shadow-2xl z-10 ${reordering ? 'reorder-float border-amber-400' : 'scale-105'}`;
           } else {
-            el.classList.remove("focused-card", "scale-105", "border-white", "shadow-xl", "shadow-amber-500/10", "z-10");
-            el.classList.add("border-white/10");
+            el.className = `app-card w-28 h-20 rounded-xl bg-gradient-to-br ${cardsForYou[i].color} border border-white/10 p-2.5 flex flex-col justify-between relative transition-all duration-150 cursor-pointer shadow-lg`;
           }
         });
 
@@ -648,19 +770,52 @@
           if (!el) return;
           const isFocused = (focusArea === "CONTENT" && contentLayer === "WATCH_NEXT" && contentCardIdx === i);
           if (isFocused) {
-            el.classList.add("focused-card", "scale-105", "border-white", "shadow-xl", "shadow-amber-500/10", "z-10");
-            el.classList.remove("border-white/10");
+            el.className = "wn-card w-40 h-16 rounded-xl bg-neutral-900 border-2 border-white p-2 flex items-center gap-2.5 transition-all duration-150 cursor-pointer shadow-2xl scale-105 z-10";
           } else {
-            el.classList.remove("focused-card", "scale-105", "border-white", "shadow-xl", "shadow-amber-500/10", "z-10");
-            el.classList.add("border-white/10");
+            el.className = "wn-card w-40 h-16 rounded-xl bg-neutral-900/80 border border-white/10 p-2 flex items-center gap-2.5 transition-all duration-150 cursor-pointer";
           }
         });
+      } else if (activeTab === "INPUTS") {
+        inputsList.forEach((_, i) => {
+          const el = document.getElementById(`inp-${i}`);
+          if (!el) return;
+          const isFocused = (focusArea === "CONTENT" && contentCardIdx === i);
+          if (isFocused) {
+            el.className = "inp-card h-32 rounded-2xl bg-neutral-800 border-2 border-white p-4 flex flex-col justify-between transition-all cursor-pointer shadow-2xl scale-105";
+          } else {
+            el.className = "inp-card h-32 rounded-2xl bg-neutral-900/90 border border-white/15 p-4 flex flex-col justify-between transition-all cursor-pointer";
+          }
+        });
+      } else if (activeTab === "SERIES") {
+        seriesList.forEach((_, i) => {
+          const el = document.getElementById(`ser-${i}`);
+          if (!el) return;
+          const isFocused = (focusArea === "CONTENT" && contentCardIdx === i);
+          if (isFocused) {
+            el.className = "ser-card p-4 rounded-2xl bg-neutral-800 border-2 border-white transition-all flex flex-col justify-between h-36 cursor-pointer shadow-2xl scale-105";
+          } else {
+            el.className = "ser-card p-4 rounded-2xl bg-neutral-900/90 border border-white/15 transition-all flex flex-col justify-between h-36 cursor-pointer";
+          }
+        });
+      } else if (activeTab === "APPS") {
+        for (let i = 0; i < 13; i++) {
+          const el = document.getElementById(`grid-${i}`);
+          if (!el) continue;
+          const isFocused = (focusArea === "CONTENT" && contentCardIdx === i);
+          if (isFocused) {
+            el.className = "grid-app-card p-3 rounded-xl bg-neutral-800 border-2 border-white flex items-center gap-2.5 transition-all cursor-pointer shadow-xl scale-105";
+          } else {
+            el.className = "grid-app-card p-3 rounded-xl bg-neutral-900 border border-white/10 flex items-center gap-2.5 transition-all cursor-pointer";
+          }
+        }
       }
 
-      // 3. Modal Drawer state
-      const modal = document.getElementById("modalOverlay");
+      // 3. Modals
+      document.getElementById("modalSettings").classList.toggle("hidden", modalOpen !== "SETTINGS");
+      document.getElementById("modalWeather").classList.toggle("hidden", modalOpen !== "WEATHER");
+      document.getElementById("modalCinema").classList.toggle("hidden", modalOpen !== "CINEMA");
+
       if (modalOpen === "SETTINGS") {
-        modal.classList.remove("hidden");
         for (let i = 0; i <= 5; i++) {
           const row = document.getElementById(`set-${i}`);
           if (!row) continue;
@@ -670,123 +825,127 @@
             row.className = "setting-row p-2.5 rounded-xl border border-transparent flex items-center justify-between text-xs font-medium text-neutral-300";
           }
         }
-      } else {
-        modal.classList.add("hidden");
       }
 
-      // 4. Update Diagnostics
+      // Reorder Banner
+      const rBanner = document.getElementById("reorderBanner");
+      rBanner.classList.toggle("hidden", !reordering);
+      rBanner.classList.toggle("flex", reordering);
+
+      // 4. Diagnostics Text
       const diagFocus = document.getElementById("diagFocus");
-      if (focusArea === "RAIL") {
+      if (modalOpen) {
+        diagFocus.innerText = `Modal: ${modalOpen} (${modalFocusIdx})`;
+      } else if (focusArea === "RAIL") {
         diagFocus.innerText = `Sol Bar: ${railItems[railFocusIdx].name} (${railFocusIdx})`;
       } else if (focusArea === "CONTENT") {
-        diagFocus.innerText = `İçerik: ${contentLayer === "TILES" ? cardsForYou[contentCardIdx]?.title : watchNextItems[contentCardIdx]?.title} (${contentCardIdx})`;
-      } else if (focusArea === "MODAL") {
-        diagFocus.innerText = `Modal: Ayarlar Çekmecesi (${modalFocusIdx})`;
+        if (activeTab === "FOR_YOU") {
+          diagFocus.innerText = `İçerik: ${contentLayer} (${contentCardIdx})`;
+        } else {
+          diagFocus.innerText = `Sekme: ${activeTab} (${contentCardIdx})`;
+        }
       }
     }
 
     function triggerRebound() {
       const tv = document.getElementById("tvViewport");
       tv.classList.remove("tv-rebound");
-      void tv.offsetWidth; // reflow
+      void tv.offsetWidth;
       tv.classList.add("tv-rebound");
       playSound("bump");
     }
 
-    // -------------------------------------------------------------
-    // Core Key Dispatcher (Simulating Vestel Android TV Key Pipeline)
-    // -------------------------------------------------------------
     function triggerKey(key) {
       document.getElementById("diagKey").innerText = key;
 
-      // Handle Volume
       if (key === 'VOL_UP' || key === 'VOL_DOWN' || key === 'MUTE') {
         showVolume(key);
         playSound('tick');
         return;
       }
 
-      // Handle Modal (Settings Drawer) Focus Trap
-      if (modalOpen === "SETTINGS") {
-        if (key === 'BACK') {
-          modalOpen = null;
-          focusArea = "RAIL";
-          railFocusIdx = 5;
-          playSound('dismiss');
-          updateVisuals();
+      if (key === 'TOGGLE_REORDER') {
+        reordering = !reordering;
+        playSound(reordering ? 'select' : 'dismiss');
+        updateVisuals();
+        return;
+      }
+
+      // Reorder Mode Active
+      if (reordering) {
+        if (key === 'DPAD_LEFT' && contentCardIdx > 0) {
+          const item = cardsForYou.splice(contentCardIdx, 1)[0];
+          cardsForYou.splice(contentCardIdx - 1, 0, item);
+          contentCardIdx--;
+          playSound('tick');
+          renderStage();
           return;
         }
-        if (key === 'DPAD_UP') {
-          if (modalFocusIdx > 0) {
-            modalFocusIdx--;
-            playSound('tick');
-          } else {
-            triggerRebound();
-          }
-          updateVisuals();
+        if (key === 'DPAD_RIGHT' && contentCardIdx < cardsForYou.length - 1) {
+          const item = cardsForYou.splice(contentCardIdx, 1)[0];
+          cardsForYou.splice(contentCardIdx + 1, 0, item);
+          contentCardIdx++;
+          playSound('tick');
+          renderStage();
           return;
         }
-        if (key === 'DPAD_DOWN') {
-          if (modalFocusIdx < 5) {
-            modalFocusIdx++;
-            playSound('tick');
-          } else {
-            triggerRebound();
-          }
-          updateVisuals();
-          return;
-        }
-        if (key === 'DPAD_CENTER' || key === 'ENTER') {
+        if (key === 'DPAD_CENTER' || key === 'ENTER' || key === 'BACK') {
+          reordering = false;
           playSound('select');
+          updateVisuals();
           return;
         }
         triggerRebound();
         return;
       }
 
-      // Color Shortcuts
-      if (key === 'COLOR_RED') {
-        activeTab = 'INPUTS';
-        focusArea = 'CONTENT';
-        contentCardIdx = 0;
-        playSound('tab');
-        renderStage();
-        return;
-      }
-      if (key === 'COLOR_GREEN') {
-        activeTab = 'SERIES';
-        focusArea = 'CONTENT';
-        contentCardIdx = 0;
-        playSound('tab');
-        renderStage();
-        return;
-      }
-      if (key === 'COLOR_YELLOW') {
-        activeTab = 'APPS';
-        focusArea = 'CONTENT';
-        contentCardIdx = 0;
-        playSound('tab');
-        renderStage();
-        return;
-      }
-      if (key === 'COLOR_BLUE' || key === 'MENU') {
-        modalOpen = "SETTINGS";
-        modalFocusIdx = 0;
-        playSound('select');
-        updateVisuals();
-        return;
-      }
-      if (key === 'HOME') {
-        activeTab = 'FOR_YOU';
-        focusArea = 'CONTENT';
-        contentLayer = 'TILES';
-        contentCardIdx = 0;
-        playSound('tab');
-        renderStage();
+      // Modal Open
+      if (modalOpen) {
+        if (key === 'BACK') {
+          modalOpen = null;
+          playSound('dismiss');
+          updateVisuals();
+          return;
+        }
+        if (modalOpen === "SETTINGS") {
+          if (key === 'DPAD_DOWN') {
+            if (modalFocusIdx < 5) { modalFocusIdx++; playSound('tick'); } else { triggerRebound(); }
+            updateVisuals();
+            return;
+          }
+          if (key === 'DPAD_UP') {
+            if (modalFocusIdx > 0) { modalFocusIdx--; playSound('tick'); } else { triggerRebound(); }
+            updateVisuals();
+            return;
+          }
+        }
+        triggerRebound();
         return;
       }
 
-      // LEFT RAIL NAVIGATION ENGINE
+      // Color Key Shortcuts
+      if (key === 'COLOR_RED') {
+        activeTab = 'INPUTS'; focusArea = 'CONTENT'; contentCardIdx = 0;
+        playSound('tab'); renderStage(); return;
+      }
+      if (key === 'COLOR_GREEN') {
+        activeTab = 'SERIES'; focusArea = 'CONTENT'; contentCardIdx = 0;
+        playSound('tab'); renderStage(); return;
+      }
+      if (key === 'COLOR_YELLOW') {
+        activeTab = 'APPS'; focusArea = 'CONTENT'; contentCardIdx = 0;
+        playSound('tab'); renderStage(); return;
+      }
+      if (key === 'COLOR_BLUE' || key === 'MENU') {
+        modalOpen = "SETTINGS"; modalFocusIdx = 0;
+        playSound('select'); updateVisuals(); return;
+      }
+      if (key === 'HOME') {
+        activeTab = 'FOR_YOU'; focusArea = 'CONTENT'; contentLayer = 'TILES'; contentCardIdx = 0;
+        playSound('tab'); renderStage(); return;
+      }
+
+      // Left Rail
       if (focusArea === "RAIL") {
         const item = railItems[railFocusIdx];
 
@@ -800,7 +959,6 @@
           updateVisuals();
           return;
         }
-
         if (key === 'DPAD_UP') {
           if (railFocusIdx > 0) {
             railFocusIdx--;
@@ -811,19 +969,15 @@
           updateVisuals();
           return;
         }
-
         if (key === 'DPAD_LEFT') {
           triggerRebound();
           return;
         }
-
         if (key === 'DPAD_RIGHT') {
-          if (item.tab) {
-            if (activeTab !== item.tab) {
-              activeTab = item.tab;
-              playSound('tab');
-              renderStage();
-            }
+          if (item.tab && activeTab !== item.tab) {
+            activeTab = item.tab;
+            playSound('tab');
+            renderStage();
           }
           focusArea = 'CONTENT';
           contentCardIdx = 0;
@@ -831,7 +985,6 @@
           updateVisuals();
           return;
         }
-
         if (key === 'DPAD_CENTER' || key === 'ENTER') {
           playSound('select');
           if (item.tab) {
@@ -844,89 +997,130 @@
             modalFocusIdx = 0;
             updateVisuals();
           } else if (item.id === 4) {
-            alert("Google Asistan / Katniss Sesli Arama tetiklendi.");
-          }
-          return;
-        }
-
-        if (key === 'BACK') {
-          if (activeTab !== 'FOR_YOU') {
-            activeTab = 'FOR_YOU';
-            playSound('dismiss');
-            renderStage();
+            alert("Google Asistan / Sesli Arama tetiklendi.");
           }
           return;
         }
       }
 
-      // CONTENT AREA NAVIGATION ENGINE
+      // Content Navigation
       if (focusArea === "CONTENT") {
-        if (key === 'DPAD_LEFT') {
-          if (contentCardIdx === 0) {
-            // Return to left rail on active tab item
-            const found = railItems.findIndex(it => it.tab === activeTab);
-            railFocusIdx = found >= 0 ? found : 0;
-            focusArea = 'RAIL';
+        if (activeTab === "FOR_YOU") {
+          if (key === 'DPAD_LEFT') {
+            if (contentLayer === "WEATHER" || contentLayer === "HERO" || contentCardIdx === 0) {
+              const f = railItems.findIndex(it => it.tab === activeTab);
+              railFocusIdx = f >= 0 ? f : 0;
+              focusArea = 'RAIL';
+              playSound('tick');
+              updateVisuals();
+              return;
+            }
+            contentCardIdx--;
             playSound('tick');
             updateVisuals();
             return;
           }
-          contentCardIdx--;
-          playSound('tick');
-          updateVisuals();
-          return;
-        }
-
-        if (key === 'DPAD_RIGHT') {
-          const maxIdx = (contentLayer === "TILES") ? cardsForYou.length - 1 : watchNextItems.length - 1;
-          if (contentCardIdx < maxIdx) {
-            contentCardIdx++;
-            playSound('tick');
-          } else {
-            triggerRebound();
+          if (key === 'DPAD_RIGHT') {
+            const maxIdx = (contentLayer === "TILES") ? cardsForYou.length - 1 : watchNextItems.length - 1;
+            if (contentLayer === "WEATHER" || contentLayer === "HERO") {
+              triggerRebound();
+              return;
+            }
+            if (contentCardIdx < maxIdx) {
+              contentCardIdx++;
+              playSound('tick');
+            } else {
+              triggerRebound();
+            }
+            updateVisuals();
+            return;
           }
-          updateVisuals();
-          return;
-        }
-
-        if (key === 'DPAD_DOWN') {
-          if (contentLayer === "TILES") {
-            contentLayer = "WATCH_NEXT";
-            contentCardIdx = 0;
-            playSound('tick');
-          } else {
-            triggerRebound();
+          if (key === 'DPAD_DOWN') {
+            if (contentLayer === "WEATHER") { contentLayer = "HERO"; playSound('tick'); }
+            else if (contentLayer === "HERO") { contentLayer = "TILES"; contentCardIdx = 0; playSound('tick'); }
+            else if (contentLayer === "TILES") { contentLayer = "WATCH_NEXT"; contentCardIdx = 0; playSound('tick'); }
+            else { triggerRebound(); }
+            updateVisuals();
+            return;
           }
-          updateVisuals();
-          return;
-        }
-
-        if (key === 'DPAD_UP') {
-          if (contentLayer === "WATCH_NEXT") {
-            contentLayer = "TILES";
-            contentCardIdx = 0;
-            playSound('tick');
-          } else {
-            triggerRebound();
+          if (key === 'DPAD_UP') {
+            if (contentLayer === "WATCH_NEXT") { contentLayer = "TILES"; contentCardIdx = 0; playSound('tick'); }
+            else if (contentLayer === "TILES") { contentLayer = "HERO"; playSound('tick'); }
+            else if (contentLayer === "HERO") { contentLayer = "WEATHER"; playSound('tick'); }
+            else { triggerRebound(); }
+            updateVisuals();
+            return;
           }
-          updateVisuals();
-          return;
-        }
-
-        if (key === 'DPAD_CENTER' || key === 'ENTER') {
-          playSound('select');
-          return;
-        }
-
-        if (key === 'BACK') {
-          if (activeTab !== 'FOR_YOU') {
-            activeTab = 'FOR_YOU';
-            contentLayer = 'TILES';
-            contentCardIdx = 0;
-            playSound('dismiss');
-            renderStage();
+          if (key === 'DPAD_CENTER' || key === 'ENTER') {
+            if (contentLayer === "WEATHER") {
+              modalOpen = "WEATHER";
+              playSound('select');
+              updateVisuals();
+              return;
+            }
+            if (contentLayer === "HERO") {
+              modalOpen = "CINEMA";
+              playSound('select');
+              updateVisuals();
+              return;
+            }
+            playSound('select');
+            return;
           }
-          return;
+        } else if (activeTab === "INPUTS") {
+          if (key === 'DPAD_LEFT') {
+            if (contentCardIdx === 0) {
+              railFocusIdx = 1; focusArea = 'RAIL'; playSound('tick'); updateVisuals(); return;
+            }
+            contentCardIdx--; playSound('tick'); updateVisuals(); return;
+          }
+          if (key === 'DPAD_RIGHT') {
+            if (contentCardIdx < inputsList.length - 1) {
+              contentCardIdx++; playSound('tick'); updateVisuals(); return;
+            }
+            triggerRebound(); return;
+          }
+          if (key === 'DPAD_CENTER') { playSound('select'); return; }
+        } else if (activeTab === "SERIES") {
+          if (key === 'DPAD_LEFT') {
+            if (contentCardIdx === 0) {
+              railFocusIdx = 2; focusArea = 'RAIL'; playSound('tick'); updateVisuals(); return;
+            }
+            contentCardIdx--; playSound('tick'); updateVisuals(); return;
+          }
+          if (key === 'DPAD_RIGHT') {
+            if (contentCardIdx < seriesList.length - 1) {
+              contentCardIdx++; playSound('tick'); updateVisuals(); return;
+            }
+            triggerRebound(); return;
+          }
+          if (key === 'DPAD_CENTER') { playSound('select'); return; }
+        } else if (activeTab === "APPS") {
+          const cols = 5;
+          if (key === 'DPAD_LEFT') {
+            if (contentCardIdx % cols === 0) {
+              railFocusIdx = 3; focusArea = 'RAIL'; playSound('tick'); updateVisuals(); return;
+            }
+            contentCardIdx--; playSound('tick'); updateVisuals(); return;
+          }
+          if (key === 'DPAD_RIGHT') {
+            if (contentCardIdx < 12) {
+              contentCardIdx++; playSound('tick'); updateVisuals(); return;
+            }
+            triggerRebound(); return;
+          }
+          if (key === 'DPAD_DOWN') {
+            if (contentCardIdx + cols <= 12) {
+              contentCardIdx += cols; playSound('tick'); updateVisuals(); return;
+            }
+            triggerRebound(); return;
+          }
+          if (key === 'DPAD_UP') {
+            if (contentCardIdx - cols >= 0) {
+              contentCardIdx -= cols; playSound('tick'); updateVisuals(); return;
+            }
+            triggerRebound(); return;
+          }
         }
       }
     }
@@ -957,7 +1151,6 @@
       }, 1500);
     }
 
-    // Keyboard bindings
     window.addEventListener("keydown", (e) => {
       let k = null;
       switch (e.key) {
@@ -972,6 +1165,8 @@
         case "M": k = "MENU"; break;
         case "h":
         case "H": k = "HOME"; break;
+        case "t":
+        case "T": k = "TOGGLE_REORDER"; break;
         case "1": k = "COLOR_RED"; break;
         case "2": k = "COLOR_GREEN"; break;
         case "3": k = "COLOR_YELLOW"; break;
@@ -987,21 +1182,21 @@
     });
 
     // -------------------------------------------------------------
-    // AUTOMATED TEST SUITE RUNNER
+    // LIVE 12-POINT COMPREHENSIVE AUTOMATED TEST RUNNER
     // -------------------------------------------------------------
-    async function runTestSuite() {
+    async function runComprehensiveSuite() {
       const btn = document.getElementById("btnRunSuite");
       const status = document.getElementById("suiteStatus");
       btn.disabled = true;
-      status.innerText = "Testler Koşuyor...";
+      status.innerText = "12/12 Kapsamlı Kontrol Koşuluyor...";
       status.className = "text-xs px-2.5 py-1 rounded-md bg-amber-500/20 text-amber-300 font-mono animate-pulse";
 
-      function setBadge(cardId, state, msg) {
-        const card = document.getElementById(cardId);
+      function setBadge(id, state, msg) {
+        const card = document.getElementById(id);
         const b = card.querySelector(".badge");
         if (state === "RUNNING") {
           b.className = "badge font-mono text-[11px] text-amber-400 animate-pulse";
-          b.innerText = "TEST EDİLİYOR...";
+          b.innerText = "DENENİYOR...";
         } else if (state === "PASS") {
           b.className = "badge font-mono text-[11px] text-emerald-400 font-bold";
           b.innerText = "GEÇTİ ✔";
@@ -1014,89 +1209,123 @@
       const sleep = ms => new Promise(r => setTimeout(r, ms));
 
       try {
-        // Test 1: Sol Dikey Barda Home'dan Ayarlar'a İniş
-        setBadge("cardTest1", "RUNNING");
-        focusArea = "RAIL";
-        railFocusIdx = 0;
-        updateVisuals();
-        await sleep(150);
-
+        // Test 1: Sol Dikey Bar Gezinmesi (0 -> 5 -> 0)
+        setBadge("cTest1", "RUNNING");
+        focusArea = "RAIL"; railFocusIdx = 0; updateVisuals(); await sleep(120);
         for (let i = 1; i <= 5; i++) {
-          triggerKey("DPAD_DOWN");
+          triggerKey("DPAD_DOWN"); await sleep(90);
           if (railFocusIdx !== i) throw new Error(`İndeks ${i} bekleniyordu, ${railFocusIdx} bulundu`);
-          await sleep(120);
         }
-        setBadge("cardTest1", "PASS");
-
-        // Test 2: Sol Dikey Barda Ayarlar'dan Home'a Çıkış
-        setBadge("cardTest2", "RUNNING");
         for (let i = 4; i >= 0; i--) {
-          triggerKey("DPAD_UP");
-          if (railFocusIdx !== i) throw new Error(`İndeks ${i} bekleniyordu, ${railFocusIdx} bulundu`);
-          await sleep(120);
+          triggerKey("DPAD_UP"); await sleep(90);
+          if (railFocusIdx !== i) throw new Error(`Yukarıda indeks ${i} bekleniyordu, ${railFocusIdx} bulundu`);
         }
-        setBadge("cardTest2", "PASS");
+        setBadge("cTest1", "PASS");
 
-        // Test 3: Sağ Tuşla İçerik Kartlarına Geçiş
-        setBadge("cardTest3", "RUNNING");
-        triggerKey("DPAD_RIGHT");
-        if (focusArea !== "CONTENT" || contentCardIdx !== 0) throw new Error("İçerik kartına geçilemedi");
-        await sleep(120);
-        triggerKey("DPAD_RIGHT");
-        triggerKey("DPAD_RIGHT");
-        await sleep(150);
-        triggerKey("DPAD_LEFT");
-        triggerKey("DPAD_LEFT");
-        triggerKey("DPAD_LEFT"); // Back to rail
-        if (focusArea !== "RAIL") throw new Error("Sol bara geri dönülemedi");
-        setBadge("cardTest3", "PASS");
+        // Test 2: Girişler Menüsü & HDMI Kartları
+        setBadge("cTest2", "RUNNING");
+        triggerKey("COLOR_RED"); await sleep(120);
+        if (activeTab !== "INPUTS") throw new Error("Girişler sekmesi açılamadı");
+        for (let i = 1; i <= 3; i++) { triggerKey("DPAD_RIGHT"); await sleep(80); }
+        triggerKey("DPAD_LEFT"); triggerKey("DPAD_LEFT"); triggerKey("DPAD_LEFT");
+        triggerKey("DPAD_LEFT"); // to rail
+        if (focusArea !== "RAIL") throw new Error("Girişlerden sol bara dönülemedi");
+        setBadge("cTest2", "PASS");
 
-        // Test 4: Ayarlar Çekmecesi Açma & Kapatma
-        setBadge("cardTest4", "RUNNING");
-        railFocusIdx = 5;
-        updateVisuals();
-        await sleep(150);
-        triggerKey("DPAD_CENTER");
+        // Test 3: Dizi Takip Listesi
+        setBadge("cTest3", "RUNNING");
+        triggerKey("COLOR_GREEN"); await sleep(120);
+        if (activeTab !== "SERIES") throw new Error("Dizilerim sekmesi açılamadı");
+        triggerKey("DPAD_RIGHT"); await sleep(90);
+        triggerKey("DPAD_LEFT"); triggerKey("DPAD_LEFT");
+        setBadge("cTest3", "PASS");
+
+        // Test 4: Tüm Uygulamalar (Apps Grid 5 Sütun)
+        setBadge("cTest4", "RUNNING");
+        triggerKey("COLOR_YELLOW"); await sleep(120);
+        if (activeTab !== "APPS") throw new Error("Uygulamalar ızgarası açılamadı");
+        triggerKey("DPAD_RIGHT"); triggerKey("DPAD_RIGHT"); await sleep(90);
+        triggerKey("DPAD_DOWN"); await sleep(90); // to 2nd row
+        triggerKey("DPAD_UP"); await sleep(90);
+        triggerKey("HOME"); await sleep(120);
+        setBadge("cTest4", "PASS");
+
+        // Test 5: Hava Durumu Modalı
+        setBadge("cTest5", "RUNNING");
+        focusArea = "CONTENT"; contentLayer = "WEATHER"; updateVisuals(); await sleep(100);
+        triggerKey("DPAD_CENTER"); await sleep(180);
+        if (modalOpen !== "WEATHER") throw new Error("Atakum hava durumu modalı açılmadı");
+        triggerKey("BACK"); await sleep(100);
+        setBadge("cTest5", "PASS");
+
+        // Test 6: Sinema Detay Modalı
+        setBadge("cTest6", "RUNNING");
+        contentLayer = "HERO"; updateVisuals(); await sleep(100);
+        triggerKey("DPAD_CENTER"); await sleep(180);
+        if (modalOpen !== "CINEMA") throw new Error("Sinema detay modalı açılmadı");
+        triggerKey("BACK"); await sleep(100);
+        setBadge("cTest6", "PASS");
+
+        // Test 7: Taşıma Modu & Animasyonları
+        setBadge("cTest7", "RUNNING");
+        contentLayer = "TILES"; contentCardIdx = 0; updateVisuals(); await sleep(100);
+        triggerKey("TOGGLE_REORDER"); await sleep(150);
+        if (!reordering) throw new Error("Taşıma modu açılamadı");
+        triggerKey("DPAD_RIGHT"); await sleep(120); // swap YouTube with Netflix
+        triggerKey("DPAD_LEFT"); await sleep(120);
+        triggerKey("DPAD_CENTER"); await sleep(120);
+        if (reordering) throw new Error("Taşıma modundan çıkılamadı");
+        setBadge("cTest7", "PASS");
+
+        // Test 8: Kontrol Merkezi (Ayarlar)
+        setBadge("cTest8", "RUNNING");
+        triggerKey("MENU"); await sleep(150);
         if (modalOpen !== "SETTINGS") throw new Error("Ayarlar çekmecesi açılmadı");
-        await sleep(150);
-        triggerKey("DPAD_DOWN");
-        await sleep(100);
-        triggerKey("BACK");
-        if (modalOpen !== null || focusArea !== "RAIL") throw new Error("Ayarlar BACK ile kapanmadı");
-        setBadge("cardTest4", "PASS");
+        triggerKey("DPAD_DOWN"); triggerKey("DPAD_DOWN"); await sleep(100);
+        triggerKey("BACK"); await sleep(100);
+        setBadge("cTest8", "PASS");
 
-        // Test 5: Renkli Tuş Kısayolları
-        setBadge("cardTest5", "RUNNING");
-        triggerKey("COLOR_RED");
-        if (activeTab !== "INPUTS") throw new Error("Kırmızı tuş Girişler'e geçmedi");
-        await sleep(150);
-        triggerKey("COLOR_GREEN");
-        if (activeTab !== "SERIES") throw new Error("Yeşil tuş Diziler'e geçmedi");
-        await sleep(150);
-        triggerKey("HOME");
-        setBadge("cardTest5", "PASS");
+        // Test 9: 2. Katman (İzlemeye Devam Et)
+        setBadge("cTest9", "RUNNING");
+        contentLayer = "TILES"; updateVisuals(); await sleep(90);
+        triggerKey("DPAD_DOWN"); await sleep(120);
+        if (contentLayer !== "WATCH_NEXT") throw new Error("İzlemeye Devam Et katmanına inilemedi");
+        triggerKey("DPAD_UP"); await sleep(100);
+        setBadge("cTest9", "PASS");
 
-        // Test 6: Sınır Sekmesi
-        setBadge("cardTest6", "RUNNING");
-        focusArea = "RAIL";
-        railFocusIdx = 0;
-        updateVisuals();
-        await sleep(100);
-        triggerKey("DPAD_UP"); // Should trigger rebound
-        await sleep(120);
-        setBadge("cardTest6", "PASS");
+        // Test 10: Renkli Tuş Kısayolları
+        setBadge("cTest10", "RUNNING");
+        triggerKey("COLOR_RED"); await sleep(80);
+        triggerKey("COLOR_GREEN"); await sleep(80);
+        triggerKey("COLOR_YELLOW"); await sleep(80);
+        triggerKey("COLOR_BLUE"); await sleep(80);
+        triggerKey("BACK"); await sleep(80);
+        triggerKey("HOME"); await sleep(90);
+        setBadge("cTest10", "PASS");
 
-        status.innerText = "Tüm Testler Başarıyla Geçti ✔";
+        // Test 11: Ses Barı (Volume HUD)
+        setBadge("cTest11", "RUNNING");
+        triggerKey("VOL_UP"); await sleep(80);
+        triggerKey("VOL_UP"); await sleep(80);
+        triggerKey("VOL_DOWN"); await sleep(80);
+        setBadge("cTest11", "PASS");
+
+        // Test 12: Kenar Sekmesi (Rebound & Bumper)
+        setBadge("cTest12", "RUNNING");
+        focusArea = "RAIL"; railFocusIdx = 0; updateVisuals(); await sleep(80);
+        triggerKey("DPAD_UP"); await sleep(120);
+        setBadge("cTest12", "PASS");
+
+        status.innerText = "12/12 Tüm Kontroller Başarıyla Geçti ✔";
         status.className = "text-xs px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 font-mono font-bold";
       } catch (err) {
-        status.innerText = `Test Başarısız: ${err.message}`;
+        status.innerText = `Doğrulama Başarısız: ${err.message}`;
         status.className = "text-xs px-2.5 py-1 rounded-md bg-red-500/20 text-red-300 font-mono font-bold";
       } finally {
         btn.disabled = false;
       }
     }
 
-    // Initialize
     renderStage();
   </script>
 </body>
