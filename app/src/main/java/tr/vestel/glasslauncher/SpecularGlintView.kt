@@ -9,6 +9,7 @@ import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -47,7 +48,8 @@ object GrainTexturePool {
 
 /**
  * Upgrade #1: Apple tvOS-style one-shot diagonal specular glass glint on card focus.
- * Zero idle cost: hides itself (GONE) immediately when the 460ms sweep finishes.
+ * Zero-allocation 60fps rendering: transforms cached LinearGradient via Matrix.setTranslate.
+ * Zero idle cost: hides itself (GONE) immediately when the 380ms sweep finishes.
  */
 class SpecularGlintView(
     context: Context,
@@ -59,6 +61,11 @@ class SpecularGlintView(
     private val glintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val clipPath = Path()
     private val rect = RectF()
+    private val shaderMatrix = Matrix()
+    private var cachedShader: LinearGradient? = null
+    private var lastW = -1f
+    private var lastH = -1f
+    private var bandW = 0f
 
     init {
         visibility = GONE
@@ -70,7 +77,7 @@ class SpecularGlintView(
         animator?.cancel()
         visibility = VISIBLE
         animator = ValueAnimator.ofFloat(-0.35f, 1.35f).apply {
-            duration = 460L
+            duration = 380L
             interpolator = DecelerateInterpolator(1.6f)
             addUpdateListener {
                 progress = it.animatedValue as Float
@@ -97,20 +104,28 @@ class SpecularGlintView(
         val h = height.toFloat()
         rect.set(0f, 0f, w, h)
 
+        if (w != lastW || h != lastH || cachedShader == null) {
+            lastW = w
+            lastH = h
+            bandW = w * 0.42f
+            cachedShader = LinearGradient(
+                -bandW * 0.5f, 0f,
+                bandW * 0.5f, h * 0.65f,
+                intArrayOf(0x00FFFFFF, 0x36FFFFFF, 0x52FFFFFF, 0x36FFFFFF, 0x00FFFFFF),
+                floatArrayOf(0f, 0.34f, 0.50f, 0.66f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            glintPaint.shader = cachedShader
+        }
+
+        val cx = w * progress
+        shaderMatrix.setTranslate(cx, 0f)
+        cachedShader?.setLocalMatrix(shaderMatrix)
+
         val save = canvas.save()
         clipPath.reset()
         clipPath.addRoundRect(rect, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
         canvas.clipPath(clipPath)
-
-        val bandW = w * 0.42f
-        val cx = w * progress
-        glintPaint.shader = LinearGradient(
-            cx - bandW * 0.5f, 0f,
-            cx + bandW * 0.5f, h * 0.65f,
-            intArrayOf(0x00FFFFFF, 0x36FFFFFF, 0x52FFFFFF, 0x36FFFFFF, 0x00FFFFFF),
-            floatArrayOf(0f, 0.34f, 0.50f, 0.66f, 1f),
-            Shader.TileMode.CLAMP
-        )
         canvas.drawRect(rect, glintPaint)
         canvas.restoreToCount(save)
     }

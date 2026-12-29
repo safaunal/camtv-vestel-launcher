@@ -121,6 +121,7 @@ class MainActivity : Activity() {
     private var appsScrollView: ScrollView? = null
     private var appsGridLayout: LinearLayout? = null
     private var watchNextItems: List<WatchNextItem> = emptyList()
+    private var lastDpadKeyCode: Int = 0
 
     // Urbanist + Editorial Serif font family (assets/fonts/Urbanist-*.ttf)
     private val fontLight: Typeface by lazy { loadFont("fonts/Urbanist-Light.ttf", "sans-serif-light") }
@@ -497,6 +498,7 @@ class MainActivity : Activity() {
                 else -> false
             }
             if (isDpadDirection) {
+                lastDpadKeyCode = event.keyCode
                 val prevFocus = currentFocus
                 val handled = super.dispatchKeyEvent(event)
                 val newFocus = currentFocus
@@ -513,7 +515,10 @@ class MainActivity : Activity() {
                 return true
             }
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
-                if (event.repeatCount == 0) soundEngine.playSelectClick()
+                if (event.repeatCount == 0) {
+                    soundEngine.playSelectClick()
+                    currentFocus?.let { GlassTheme.animatePressCompression(it) }
+                }
             }
         }
         return super.dispatchKeyEvent(event)
@@ -523,8 +528,8 @@ class MainActivity : Activity() {
 
     /**
      * Apple tvOS / PS5 tactile boundary micro-rebound:
-     * When reaching a screen or shelf limit, physically nudges the focused view by 3.5dp
-     * and recoils with mass-damped spring physics (135ms total duration, zero GC allocation).
+     * When reaching a screen or shelf limit, physically tilts the focused view into the boundary
+     * by 3.2° and nudges 3.5dp, then recoils with mass-damped spring physics (135ms, zero GC allocation).
      */
     private fun triggerEdgeElasticRebound(view: View, keyCode: Int) {
         if (!view.isAttachedToWindow) return
@@ -532,43 +537,53 @@ class MainActivity : Activity() {
         if (now - lastReboundTime < 135L) return
         lastReboundTime = now
 
+        val density = view.resources.displayMetrics.density
+        view.cameraDistance = 8000f * density
         val nudgePx = dpF(3.5f)
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                view.animate().translationX(-nudgePx).setDuration(45L)
+                view.animate().translationX(-nudgePx).rotationY(-3.2f).setDuration(45L)
                     .setInterpolator(LinearInterpolator())
+                    .withLayer()
                     .withEndAction {
-                        view.animate().translationX(0f).setDuration(90L)
-                            .setInterpolator(OvershootInterpolator(1.2f))
+                        view.animate().translationX(0f).rotationY(0f).setDuration(90L)
+                            .setInterpolator(OvershootInterpolator(1.25f))
+                            .withLayer()
                             .start()
                     }.start()
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                view.animate().translationX(nudgePx).setDuration(45L)
+                view.animate().translationX(nudgePx).rotationY(3.2f).setDuration(45L)
                     .setInterpolator(LinearInterpolator())
+                    .withLayer()
                     .withEndAction {
-                        view.animate().translationX(0f).setDuration(90L)
-                            .setInterpolator(OvershootInterpolator(1.2f))
+                        view.animate().translationX(0f).rotationY(0f).setDuration(90L)
+                            .setInterpolator(OvershootInterpolator(1.25f))
+                            .withLayer()
                             .start()
                     }.start()
             }
             KeyEvent.KEYCODE_DPAD_UP -> {
                 val curY = view.translationY
-                view.animate().translationY(curY - nudgePx).setDuration(45L)
+                view.animate().translationY(curY - nudgePx).rotationX(-2.6f).setDuration(45L)
                     .setInterpolator(LinearInterpolator())
+                    .withLayer()
                     .withEndAction {
-                        view.animate().translationY(curY).setDuration(90L)
-                            .setInterpolator(OvershootInterpolator(1.2f))
+                        view.animate().translationY(curY).rotationX(0f).setDuration(90L)
+                            .setInterpolator(OvershootInterpolator(1.25f))
+                            .withLayer()
                             .start()
                     }.start()
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
                 val curY = view.translationY
-                view.animate().translationY(curY + nudgePx).setDuration(45L)
+                view.animate().translationY(curY + nudgePx).rotationX(2.6f).setDuration(45L)
                     .setInterpolator(LinearInterpolator())
+                    .withLayer()
                     .withEndAction {
-                        view.animate().translationY(curY).setDuration(90L)
-                            .setInterpolator(OvershootInterpolator(1.2f))
+                        view.animate().translationY(curY).rotationX(0f).setDuration(90L)
+                            .setInterpolator(OvershootInterpolator(1.25f))
+                            .withLayer()
                             .start()
                     }.start()
             }
@@ -2224,14 +2239,20 @@ class MainActivity : Activity() {
         ))
 
         val kineticLight = addKineticLightOverlay(card, dpF(18f), item.accentColor)
+        val glintView = SpecularGlintView(this, dpF(18f))
+        card.addView(glintView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
 
         card.setOnFocusChangeListener { v, hasFocus ->
             glass.setFocusedState(false)
             kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
             v.elevation = dpF(if (hasFocus) 18f else 2f)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.09f, liftDp = 6f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.09f, liftDp = 6f, keyCode = lastDpadKeyCode)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
+                glintView.triggerGlint()
                 if (index == 0) watchNextScrollView?.smoothScrollTo(0, 0)
                 applyRowDepthDimming(watchNextRow, v)
                 backdropView.setFocusAmbientColor(item.accentColor, 0.75f)
@@ -2473,10 +2494,7 @@ class MainActivity : Activity() {
         val isMovingThis = isReorderActive && reorderingPkg == app.packageName
         val totalPins = pinnedApps.size
 
-        val collapsedW = dp(98f)
-        val expandedW = dp(224f)
-        val reorderW = dp(164f)
-        val initialW = if (isReorderActive) reorderW else collapsedW
+        val tileW = dp(164f)
 
         val glass = makeGlass(
             cornerRadiusPx = radius,
@@ -2509,7 +2527,7 @@ class MainActivity : Activity() {
             isClickable = true
             isLongClickable = true
             clipChildren = true
-            layoutParams = LinearLayout.LayoutParams(initialW, dp(104f)).apply {
+            layoutParams = LinearLayout.LayoutParams(tileW, dp(104f)).apply {
                 rightMargin = dp(14f)
             }
             if (isMovingThis) {
@@ -2568,7 +2586,7 @@ class MainActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(if (isReorderActive) 16f else 26f), 0, dp(16f), 0)
+            setPadding(dp(16f), 0, dp(14f), 0)
         }
 
         val iconImg = ImageView(this).apply {
@@ -2584,10 +2602,10 @@ class MainActivity : Activity() {
         val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            alpha = if (isReorderActive) 1f else 0f
-            translationX = if (isReorderActive) 0f else dpF(10f)
+            alpha = 1f
+            translationX = 0f
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                leftMargin = dp(14f)
+                leftMargin = dp(12f)
             }
         }
         textCol.addView(TextView(this).apply {
@@ -2626,36 +2644,9 @@ class MainActivity : Activity() {
             addMoveChevrons(card, showLeft = index > 0, showRight = index < totalPins - 1)
         }
 
-        var widthAnim: android.animation.ValueAnimator? = null
-        val morphInterp = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
-
         card.setOnFocusChangeListener { v, hasFocus ->
             if (isReorderActive) return@setOnFocusChangeListener
             glass.setFocusedState(false)
-
-            // F3 Kinetic Morphing: smoothly expand icon monolith (98dp) -> full editorial card (224dp)
-            widthAnim?.cancel()
-            val lp = v.layoutParams
-            val targetW = if (hasFocus) expandedW else collapsedW
-            if (lp.width != targetW) {
-                widthAnim = android.animation.ValueAnimator.ofInt(lp.width, targetW).apply {
-                    duration = 220L
-                    interpolator = morphInterp
-                    addUpdateListener { anim ->
-                        lp.width = anim.animatedValue as Int
-                        v.layoutParams = lp
-                    }
-                    start()
-                }
-            }
-
-            textCol.animate().cancel()
-            textCol.animate()
-                .alpha(if (hasFocus) 1f else 0f)
-                .translationX(if (hasFocus) 0f else dpF(10f))
-                .setDuration(if (hasFocus) 200L else 130L)
-                .setInterpolator(morphInterp)
-                .start()
 
             kineticLight.animate().cancel()
             kineticLight.animate()
@@ -2664,14 +2655,7 @@ class MainActivity : Activity() {
                 .start()
 
             v.elevation = dpF(if (hasFocus) 20f else 2f)
-            v.animate().cancel()
-            v.animate()
-                .translationY(if (hasFocus) -dpF(7f) else 0f)
-                .scaleX(if (hasFocus) 1.03f else 0.96f)
-                .scaleY(if (hasFocus) 1.03f else 0.96f)
-                .setDuration(220L)
-                .setInterpolator(morphInterp)
-                .start()
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.07f, liftDp = 6f, keyCode = lastDpadKeyCode)
 
             if (hasFocus) {
                 elasticFocusOverlay.hide()
@@ -3087,6 +3071,11 @@ class MainActivity : Activity() {
         ))
 
         val kineticLight = addKineticLightOverlay(card, dpF(14f), 0xFFF4F1EA.toInt())
+        val glintView = SpecularGlintView(this, dpF(14f))
+        card.addView(glintView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
 
         if (isMovingThis) {
             addMoveChevrons(card, showLeft = inputIdx > 0, showRight = inputIdx in 0 until tvInputs.size - 1)
@@ -3096,9 +3085,10 @@ class MainActivity : Activity() {
             if (isReorderActive) return@setOnFocusChangeListener
             kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
             v.elevation = dpF(if (hasFocus) 16f else 2f)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 4f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 4f, keyCode = lastDpadKeyCode)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
+                glintView.triggerGlint()
             }
         }
         if (isLeftEdge) {
@@ -3411,6 +3401,11 @@ class MainActivity : Activity() {
         ))
 
         val kineticLight = addKineticLightOverlay(card, radius, app.accentColor)
+        val glintView = SpecularGlintView(this, radius)
+        card.addView(glintView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
 
         if (isMoving) {
             addMoveChevrons(card, showLeft = gridIdx > 0, showRight = gridIdx in 0 until allOrdered.size - 1)
@@ -3420,9 +3415,10 @@ class MainActivity : Activity() {
             if (isReorderActive) return@setOnFocusChangeListener
             kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
             v.elevation = dpF(if (hasFocus) 18f else 2f)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.11f, liftDp = 6f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.11f, liftDp = 6f, keyCode = lastDpadKeyCode)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
+                glintView.triggerGlint()
                 backdropView.setFocusAmbientColor(app.accentColor, 0.75f)
             }
         }
@@ -5559,12 +5555,20 @@ class MainActivity : Activity() {
         ))
 
         val kineticLight = addKineticLightOverlay(card, radius, 0xFFF4F1EA.toInt())
+        val glintView = SpecularGlintView(this, radius)
+        card.addView(glintView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
 
         card.setOnFocusChangeListener { v, hasFocus ->
             kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
             v.elevation = dpF(if (hasFocus) 18f else 2f)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.09f, liftDp = 6f)
-            if (hasFocus) elasticFocusOverlay.hide()
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.09f, liftDp = 6f, keyCode = lastDpadKeyCode)
+            if (hasFocus) {
+                elasticFocusOverlay.hide()
+                glintView.triggerGlint()
+            }
         }
         if (isLeftEdge) {
             card.setOnKeyListener { _, keyCode, event ->
