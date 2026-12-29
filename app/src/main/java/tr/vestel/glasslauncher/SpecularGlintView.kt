@@ -122,12 +122,7 @@ class SpecularGlintView(
         shaderMatrix.setTranslate(cx, 0f)
         cachedShader?.setLocalMatrix(shaderMatrix)
 
-        val save = canvas.save()
-        clipPath.reset()
-        clipPath.addRoundRect(rect, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
-        canvas.clipPath(clipPath)
-        canvas.drawRect(rect, glintPaint)
-        canvas.restoreToCount(save)
+        canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, glintPaint)
     }
 }
 

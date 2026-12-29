@@ -252,18 +252,11 @@ class LiquidGlassDrawable(
             }
         }
 
-        // 2. Clip ALL interior fills strictly to outer rounded rect
-        val save = canvas.save()
-        clipPath.reset()
-        clipPath.addRoundRect(rect, r, r, Path.Direction.CW)
-        canvas.clipPath(clipPath)
-
-        canvas.drawRect(rect, bodyPaint)
-        if (cornerWash) canvas.drawRect(rect, washPaint)
-        if (focused) canvas.drawRect(rect, tintPaint)
-        canvas.drawRect(sheenRect, sheenPaint)
-
-        canvas.restoreToCount(save)
+        // 2. Draw all interior fills using analytical rounded rect (no clipPath GPU artifacts)
+        canvas.drawRoundRect(rect, r, r, bodyPaint)
+        if (cornerWash) canvas.drawRoundRect(rect, r, r, washPaint)
+        if (focused) canvas.drawRoundRect(rect, r, r, tintPaint)
+        canvas.drawRoundRect(rect, r, r, sheenPaint)
 
         // 3. Hairline outer border (or crisp focus ring if not delegated to ElasticFocusOverlay)
         if (focused && drawFocusRing) {
@@ -275,6 +268,20 @@ class LiquidGlassDrawable(
         } else {
             borderPaint.strokeWidth = 1.2f
             canvas.drawRoundRect(rect, r, r, borderPaint)
+        }
+    }
+
+    override fun getOutline(outline: android.graphics.Outline) {
+        val b = bounds
+        if (b.isEmpty) return
+        val pad = shadowPadPx
+        val l = (b.left + pad).toInt()
+        val t = (b.top + pad * 0.7f).toInt()
+        val ri = (b.right - pad).toInt()
+        val bo = (b.bottom - pad * 1.1f).toInt()
+        if (ri > l && bo > t) {
+            val r = cornerRadiusPx.coerceAtMost(minOf(ri - l, bo - t) * 0.5f)
+            outline.setRoundRect(l, t, ri, bo, r)
         }
     }
 

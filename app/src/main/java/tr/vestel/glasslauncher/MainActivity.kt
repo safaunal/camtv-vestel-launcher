@@ -2135,7 +2135,7 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
             setTextColor(bonePrimary())
             typeface = fontSerif
-            setPadding(dp(2f), dp(12f), dp(4f), dp(12f))
+            setPadding(dp(2f), dp(12f), dp(4f), dp(2f))
         }, matchWrap())
 
         val wnScroll = makeHorizontalStrip()
@@ -2145,7 +2145,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(2f), dp(6f), dp(24f), dp(18f))
+            setPadding(dp(14f), dp(18f), dp(28f), dp(24f))
         }
         watchNextRow = wnRow
         wnScroll.addView(wnRow)
@@ -2172,9 +2172,10 @@ class MainActivity : Activity() {
     }
 
     private fun buildWatchNextCard(item: WatchNextItem, index: Int, allApps: List<AppItem>): View {
+        val cardRadius = dpF(18f)
         val glass = makeGlass(
-            cornerRadiusPx = dpF(18f),
-            shadowPadPx = dpF(4f),
+            cornerRadiusPx = cardRadius,
+            shadowPadPx = 0f,
             accentColor = item.accentColor,
             strongGlass = true,
             cornerWash = true,
@@ -2182,6 +2183,8 @@ class MainActivity : Activity() {
         )
         val card = FrameLayout(this).apply {
             background = glass
+            outlineProvider = roundedOutline(cardRadius)
+            clipToOutline = true
             isFocusable = true
             isClickable = true
             clipChildren = true
@@ -2193,7 +2196,7 @@ class MainActivity : Activity() {
         // Optional 16:9 Watch Next / MediaSession poster artwork (async loaded) + dark cinema scrim
         if (!item.posterUri.isNullOrBlank()) {
             val posterWrap = FrameLayout(this).apply {
-                outlineProvider = roundedOutline(dpF(15f))
+                outlineProvider = roundedOutline(cardRadius)
                 clipToOutline = true
             }
             val posterImg = ImageView(this).apply {
@@ -2212,11 +2215,10 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             ))
-            val m = dp(4f)
             card.addView(posterWrap, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
-            ).apply { setMargins(m, m, m, m) })
+            ))
 
             ioExecutor.execute {
                 val bmp = watchNextRepo.loadPosterBlocking(item.posterUri)
@@ -2474,15 +2476,10 @@ class MainActivity : Activity() {
                         android.graphics.Shader.TileMode.CLAMP
                     )
                 }
-                val saved = canvas.save()
-                clipPath.reset()
-                clipPath.addRoundRect(rectF, radiusPx, radiusPx, android.graphics.Path.Direction.CW)
-                canvas.clipPath(clipPath)
-                canvas.drawRect(rectF, bloomPaint)
-                canvas.drawRect(rectF, sheenPaint)
+                canvas.drawRoundRect(rectF, radiusPx, radiusPx, bloomPaint)
+                canvas.drawRoundRect(rectF, radiusPx, radiusPx, sheenPaint)
                 val inset = dpF(16f).coerceAtMost(w * 0.22f)
                 canvas.drawRect(inset, 0f, w - inset, dpF(2f), filamentPaint)
-                canvas.restoreToCount(saved)
             }
         }.apply {
             alpha = 0f
@@ -2589,7 +2586,7 @@ class MainActivity : Activity() {
 
         val glass = makeGlass(
             cornerRadiusPx = radius,
-            shadowPadPx = dpF(4f),
+            shadowPadPx = 0f,
             accentColor = app.accentColor,
             strongGlass = true,
             cornerWash = !minimalMode,
@@ -2614,6 +2611,8 @@ class MainActivity : Activity() {
         val card = FrameLayout(this).apply {
             tag = "pin_${app.packageName}"
             background = if (minimalMode || isMovingThis) minimalBg else glass
+            outlineProvider = roundedOutline(radius)
+            clipToOutline = true
             isFocusable = true
             isClickable = true
             isLongClickable = true
@@ -2645,26 +2644,26 @@ class MainActivity : Activity() {
                     alpha = if (isDark) 22 else 12
                 }
                 private val washPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-                private val cPath = android.graphics.Path()
                 private val rF = android.graphics.RectF()
+                private var lastW = 0f
+                private var lastH = 0f
                 override fun onDraw(canvas: android.graphics.Canvas) {
                     val w = width.toFloat()
                     val h = height.toFloat()
                     if (w <= 0f || h <= 0f) return
                     rF.set(0f, 0f, w, h)
-                    val s = canvas.save()
-                    cPath.reset()
-                    cPath.addRoundRect(rF, radius, radius, android.graphics.Path.Direction.CW)
-                    canvas.clipPath(cPath)
-                    canvas.drawRect(rF, gPaint)
-                    washPaint.shader = android.graphics.RadialGradient(
-                        w * 0.5f, h * 1.08f, kotlin.math.max(w, h) * 0.72f,
-                        GlassTheme.withAlpha(app.accentColor, if (isDark) 0.24f else 0.14f),
-                        0x00000000,
-                        android.graphics.Shader.TileMode.CLAMP
-                    )
-                    canvas.drawRect(rF, washPaint)
-                    canvas.restoreToCount(s)
+                    if (w != lastW || h != lastH) {
+                        lastW = w
+                        lastH = h
+                        washPaint.shader = android.graphics.RadialGradient(
+                            w * 0.5f, h * 1.08f, kotlin.math.max(w, h) * 0.72f,
+                            GlassTheme.withAlpha(app.accentColor, if (isDark) 0.24f else 0.14f),
+                            0x00000000,
+                            android.graphics.Shader.TileMode.CLAMP
+                        )
+                    }
+                    canvas.drawRoundRect(rF, radius, radius, gPaint)
+                    canvas.drawRoundRect(rF, radius, radius, washPaint)
                 }
             }, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
