@@ -3,6 +3,7 @@ package tr.vestel.glasslauncher
 import android.content.Context
 import android.graphics.Color
 import android.util.TypedValue
+import android.view.KeyEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
@@ -71,23 +72,103 @@ object GlassTheme {
         }
     }
 
+    /**
+     * Apple tvOS / Bang & Olufsen 3D Kinetic Focus:
+     * - Telephoto 85mm optical perspective (cameraDistance = 8000 * density).
+     * - Directional 3D parallax tilt impulse (rotationY / rotationX) from D-pad keycode momentum.
+     * - Hardware layer acceleration (.withLayer()) for locked 60fps rendering without GPU shadow re-tessellation.
+     */
     fun animateFocus(
         view: View,
         hasFocus: Boolean,
         scaleUp: Float = 1.07f,
-        liftDp: Float = 5f
+        liftDp: Float = 5f,
+        keyCode: Int = 0,
+        tiltDegrees: Float = 3.2f,
+        enable3D: Boolean = true
     ) {
         view.animate().cancel()
+        val density = view.resources.displayMetrics.density
+        if (enable3D && view.cameraDistance != 8000f * density) {
+            view.cameraDistance = 8000f * density
+        }
+
         val liftPx = if (hasFocus) -dp(view.context, liftDp) else 0f
         val targetScale = if (hasFocus) scaleUp else 1.0f
         val targetZ = if (hasFocus) dp(view.context, 14f) else 0f
+
+        if (hasFocus) {
+            if (enable3D && keyCode != 0) {
+                val rotY = when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> -tiltDegrees
+                    KeyEvent.KEYCODE_DPAD_LEFT -> tiltDegrees
+                    else -> 0f
+                }
+                val rotX = when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_DOWN -> tiltDegrees * 0.75f
+                    KeyEvent.KEYCODE_DPAD_UP -> -tiltDegrees * 0.75f
+                    else -> 0f
+                }
+                view.rotationY = rotY
+                view.rotationX = rotX
+            }
+            view.animate()
+                .scaleX(targetScale)
+                .scaleY(targetScale)
+                .translationY(liftPx)
+                .translationZ(targetZ)
+                .rotationY(0f)
+                .rotationX(0f)
+                .setDuration(210L)
+                .setInterpolator(focusInterpolator)
+                .withLayer()
+                .start()
+        } else {
+            view.animate()
+                .scaleX(targetScale)
+                .scaleY(targetScale)
+                .translationY(0f)
+                .translationZ(0f)
+                .rotationY(0f)
+                .rotationX(0f)
+                .setDuration(160L)
+                .setInterpolator(blurInterpolator)
+                .withLayer()
+                .start()
+        }
+    }
+
+    /**
+     * Tactile mechanical select click depression (Apple TV / Leica feel):
+     * Briefly depresses the focused card in depth and recoils in sync with select click sound.
+     */
+    fun animatePressCompression(view: View, onRelease: (() -> Unit)? = null) {
+        if (!view.isAttachedToWindow) {
+            onRelease?.invoke()
+            return
+        }
+        val curScaleX = view.scaleX
+        val curScaleY = view.scaleY
+        val pressedScaleX = (curScaleX * 0.955f).coerceAtLeast(1.0f)
+        val pressedScaleY = (curScaleY * 0.955f).coerceAtLeast(1.0f)
+
+        view.animate().cancel()
         view.animate()
-            .scaleX(targetScale)
-            .scaleY(targetScale)
-            .translationY(liftPx)
-            .translationZ(targetZ)
-            .setDuration(if (hasFocus) 210L else 160L)
-            .setInterpolator(if (hasFocus) focusInterpolator else blurInterpolator)
+            .scaleX(pressedScaleX)
+            .scaleY(pressedScaleY)
+            .setDuration(55L)
+            .setInterpolator(DecelerateInterpolator(2.0f))
+            .withLayer()
+            .withEndAction {
+                view.animate()
+                    .scaleX(curScaleX)
+                    .scaleY(curScaleY)
+                    .setDuration(95L)
+                    .setInterpolator(focusInterpolator)
+                    .withLayer()
+                    .withEndAction { onRelease?.invoke() }
+                    .start()
+            }
             .start()
     }
 
