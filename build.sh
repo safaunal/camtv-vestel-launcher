@@ -30,6 +30,9 @@ fi
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR/res_compiled" "$BUILD_DIR/gen" "$BUILD_DIR/classes" "$BUILD_DIR/dex" "$DIST_DIR"
 
+echo "==> [0/6] Simulating TV controls & running navigation test suite..."
+node "$PROJECT_DIR/portal/test_runner.js"
+
 echo "==> [1/6] Compiling resources with aapt2..."
 "$AAPT2" compile --dir "$APP_DIR/res" -o "$BUILD_DIR/res_compiled/"
 

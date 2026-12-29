@@ -104,6 +104,15 @@ CamTV'yi TV'deki uygulamalar listesinden ilk kez açtığınızda tüm özellikl
 
 ---
 
+## 📺 OHALOS TV Simülasyon & Doğrulama Portalı
+
+Her yeni sürüm çıkarılmadan önce sanal Vestel Android TV 11 ortamında ve interaktif kumanda üzerinde tüm kontroller simüle edilir ve doğrulanır:
+
+- **Otomatik Test Süiti (CI & Build):** `./build.sh` çalıştırıldığında **[0/6]** adımında `portal/test_runner.js` otomatik olarak devreye girer. Sol dikey bar geçişleri, kart odaklanmaları, ayarlar çekmecesi, sekme değişimleri ve renkli kısayol tuşları otomatik simüle edilir; testlerden biri bile geçmezse derleme anında durdurulur ve hatalı sürüm paylaşılamaz.
+- **İnteraktif Web Portalı:** `portal/index.html` dosyasını herhangi bir tarayıcıda açarak gerçek 16:9 TV ekranını, sanal Vestel RC43140 kumandasını, klavye kısayollarını ve Web Audio akustik ses sentezleyicisini canlı olarak deneyebilir veya "Tüm Kontrolleri Test Et" butonuna basarak otomasyonu izleyebilirsiniz.
+
+---
+
 ## Eski TV Arayüzüne Nasıl Geri Dönülür?
 
 Herhangi bir sebeple Vestel / Google TV'nin orijinal arayüzüne dönmek isterseniz:
