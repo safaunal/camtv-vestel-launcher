@@ -12,6 +12,11 @@ import android.widget.Toast
  */
 class InstallResultReceiver : BroadcastReceiver() {
 
+    companion object {
+        @Volatile
+        var onPendingUserAction: ((Intent) -> Boolean)? = null
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
@@ -21,11 +26,18 @@ class InstallResultReceiver : BroadcastReceiver() {
                 @Suppress("DEPRECATION")
                 val confirmIntent = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 if (confirmIntent != null) {
-                    try {
-                        confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(confirmIntent)
+                    val handledByActivity = try {
+                        onPendingUserAction?.invoke(confirmIntent) == true
                     } catch (_: Throwable) {
-                        Toast.makeText(context, "Kurulum onay ekranı açılamadı", Toast.LENGTH_LONG).show()
+                        false
+                    }
+                    if (!handledByActivity) {
+                        try {
+                            confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(confirmIntent)
+                        } catch (_: Throwable) {
+                            Toast.makeText(context, "Kurulum onay ekranı açılamadı", Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             }

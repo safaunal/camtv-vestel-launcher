@@ -27,9 +27,15 @@ class ApkFileProvider : ContentProvider() {
 
     override fun getType(uri: Uri): String = "application/vnd.android.package-archive"
 
+    private fun resolveApkFile(ctx: android.content.Context): File {
+        val f = File(ctx.filesDir, UPDATE_FILENAME)
+        if (f.exists() && f.canRead()) return f
+        return File(ctx.cacheDir, UPDATE_FILENAME)
+    }
+
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         val ctx = context ?: throw FileNotFoundException("Context unavailable")
-        val file = File(ctx.cacheDir, UPDATE_FILENAME)
+        val file = resolveApkFile(ctx)
         if (!file.exists() || !file.canRead()) {
             throw FileNotFoundException("Update APK not found")
         }
@@ -45,7 +51,7 @@ class ApkFileProvider : ContentProvider() {
     ): Cursor {
         val cols = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
         val cursor = MatrixCursor(cols, 1)
-        val file = context?.let { File(it.cacheDir, UPDATE_FILENAME) }
+        val file = context?.let { resolveApkFile(it) }
         val row = Array<Any?>(cols.size) { i ->
             when (cols[i]) {
                 OpenableColumns.DISPLAY_NAME -> UPDATE_FILENAME

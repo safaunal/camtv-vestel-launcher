@@ -27,6 +27,8 @@ data class ReleaseInfo(
 class UpdateManager(private val context: Context) {
 
     companion object {
+        const val REQ_INSTALL_APK = 4101
+        const val REQ_UNKNOWN_SOURCES = 4102
         private const val LATEST_API =
             "https://api.github.com/repos/safaunal/camtv-vestel-launcher/releases/latest"
         private const val RAW_BASE =
@@ -78,10 +80,27 @@ class UpdateManager(private val context: Context) {
         }
     }
 
+    private val updatePrefs by lazy {
+        context.getSharedPreferences("ohalos_updater", Context.MODE_PRIVATE)
+    }
+
+    private fun updateApkFile(): File = File(context.filesDir, ApkFileProvider.UPDATE_FILENAME)
+
+    fun hasPendingDownloadedApk(): Boolean {
+        val f = updateApkFile()
+        return f.exists() && f.length() >= 100_000L
+    }
+
+    fun isPendingInstall(): Boolean = updatePrefs.getBoolean("pending_install", false)
+
+    fun setPendingInstall(pending: Boolean) {
+        updatePrefs.edit().putBoolean("pending_install", pending).apply()
+    }
+
     fun downloadApkBlocking(apkUrl: String, onProgress: (Int) -> Unit): File? {
         var conn: HttpURLConnection? = null
-        val outFile = File(context.cacheDir, ApkFileProvider.UPDATE_FILENAME)
-        val tmpFile = File(context.cacheDir, "${ApkFileProvider.UPDATE_FILENAME}.tmp")
+        val outFile = updateApkFile()
+        val tmpFile = File(context.filesDir, "${ApkFileProvider.UPDATE_FILENAME}.tmp")
         return try {
             conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 12000
@@ -146,29 +165,72 @@ class UpdateManager(private val context: Context) {
         }
     }
 
-    fun openInstallPermissionSettings() {
+    fun openInstallPermissionSettings(activity: android.app.Activity? = null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 val intent = Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:${context.packageName}")
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(intent)
+                )
+                if (activity != null) {
+                    @Suppress("DEPRECATION")
+                    activity.startActivityForResult(intent, REQ_UNKNOWN_SOURCES)
+                } else {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                }
             } catch (_: Throwable) {
                 try {
-                    context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    val fallback = Intent(Settings.ACTION_SECURITY_SETTINGS)
+                    if (activity != null) {
+                        activity.startActivity(fallback)
+                    } else {
+                        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(fallback)
+                    }
                 } catch (_: Throwable) {
                 }
             }
         }
     }
 
-    fun launchInstaller(): Boolean {
-        val apkFile = File(context.cacheDir, ApkFileProvider.UPDATE_FILENAME)
+    /**
+     * Android TV 11 fix: Launch ACTION_VIEW directly from foreground Activity via startActivityForResult
+     * WITHOUT FLAG_ACTIVITY_NEW_TASK so PackageInstaller receives our real callingPackage & UID token
+     * (prevents the infinite "Allow unknown apps" permission loop caused by BroadcastReceiver + NEW_TASK).
+     */
+    fun launchInstaller(activity: android.app.Activity): Boolean {
+        val apkFile = updateApkFile()
         if (!apkFile.exists() || apkFile.length() < 100_000L) return false
 
-        // Primary: Official Android 10/11 PackageInstaller.Session API (no ContentProvider/URI blocks!)
+        // Primary: Foreground Activity startActivityForResult(ACTION_VIEW) with explicit URI permission grants
         try {
+            val uri = ApkFileProvider.getUpdateUri()
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                clipData = android.content.ClipData.newRawUri("OHALOS Update", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                putExtra(Intent.EXTRA_RETURN_RESULT, true)
+            }
+            val resolved = activity.packageManager.queryIntentActivities(viewIntent, 0)
+            for (ri in resolved) {
+                try {
+                    activity.grantUriPermission(
+                        ri.activityInfo.packageName,
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: Throwable) {
+                }
+            }
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(viewIntent, REQ_INSTALL_APK)
+            return true
+        } catch (_: Throwable) {
+        }
+
+        // Fallback: Official PackageInstaller.Session API (routed back to foreground Activity via InstallResultReceiver)
+        return try {
             val installer = context.packageManager.packageInstaller
             val params = android.content.pm.PackageInstaller.SessionParams(
                 android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL
@@ -200,19 +262,6 @@ class UpdateManager(private val context: Context) {
                 )
                 session.commit(pending.intentSender)
             }
-            return true
-        } catch (_: Throwable) {
-        }
-
-        // Fallback: Clean ACTION_VIEW without system-only extras
-        return try {
-            val uri = ApkFileProvider.getUpdateUri()
-            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(viewIntent)
             true
         } catch (_: Throwable) {
             false

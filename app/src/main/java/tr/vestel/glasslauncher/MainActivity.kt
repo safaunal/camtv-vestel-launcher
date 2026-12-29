@@ -326,6 +326,24 @@ class MainActivity : Activity() {
         MediaSessionTrackerService.onActivePlaybackChanged = {
             mainHandler.post { updateNowPlayingPill() }
         }
+        InstallResultReceiver.onPendingUserAction = { confirmIntent ->
+            try {
+                confirmIntent.flags = confirmIntent.flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
+                @Suppress("DEPRECATION")
+                startActivityForResult(confirmIntent, UpdateManager.REQ_INSTALL_APK)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        if (updateManager.isPendingInstall() && updateManager.canInstallPackages() && updateManager.hasPendingDownloadedApk()) {
+            updateManager.setPendingInstall(false)
+            mainHandler.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    updateManager.launchInstaller(this)
+                }
+            }, 350L)
+        }
         mainHandler.removeCallbacks(clockTick)
         mainHandler.post(clockTick)
         mainHandler.removeCallbacks(weatherRefreshTick)
@@ -337,6 +355,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         VolumeAccessibilityService.isHomeInForeground = false
         MediaSessionTrackerService.onActivePlaybackChanged = null
+        InstallResultReceiver.onPendingUserAction = null
         nowPlayingEq?.setState(false, GlassTheme.ACCENT_GREEN)
         ambientKenBurnsAnim?.cancel()
         backdropView.stopAmbientAnimation()
@@ -5028,29 +5047,35 @@ class MainActivity : Activity() {
                 val file = updateManager.downloadApkBlocking(info.apkUrl) { pct ->
                     mainHandler.post { statusTv.text = "İndiriliyor... %$pct" }
                 }
-                val launched = if (file != null) {
-                    mainHandler.post { statusTv.text = "Kurulum hazırlanıyor..." }
-                    updateManager.launchInstaller()
-                } else {
-                    false
-                }
                 mainHandler.post {
                     downloading = false
-                    if (file != null && launched) {
-                        closeModal()
-                    } else if (file != null) {
-                        statusTv.text = "Kurulum başlatılamadı"
-                        toast("Kurulum başlatılamadı; Yükleme İzni Ayarları'nı kontrol et")
-                    } else {
+                    if (file == null) {
                         statusTv.text = "İndirme başarısız, tekrar dene"
                         toast("APK indirilemedi")
+                        return@post
+                    }
+                    if (!updateManager.canInstallPackages()) {
+                        updateManager.setPendingInstall(true)
+                        statusTv.text = "İzin bekleniyor — OHALOS iznini açıp geri dön"
+                        toast("OHALOS için 'Bilinmeyen uygulamalara izin ver' ayarını açın; geri dönünce kurulum otomatik başlar")
+                        updateManager.openInstallPermissionSettings(this)
+                        return@post
+                    }
+                    updateManager.setPendingInstall(false)
+                    statusTv.text = "Kurulum açılıyor..."
+                    val launched = updateManager.launchInstaller(this)
+                    if (launched) {
+                        closeModal()
+                    } else {
+                        statusTv.text = "Kurulum başlatılamadı"
+                        toast("Kurulum başlatılamadı; Yükleme İzni Ayarları'nı kontrol et")
                     }
                 }
             }
         }
         panel.addView(installBtn)
         panel.addView(makeModalButton("Yükleme İzni Ayarları", QuickIconView.IconType.SETTINGS, monoIcon) {
-            updateManager.openInstallPermissionSettings()
+            updateManager.openInstallPermissionSettings(this)
         })
         panel.addView(makeModalButton("Daha Sonra", QuickIconView.IconType.LEFT, monoIcon) { closeModal() })
         openModal(panel, installBtn)
