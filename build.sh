@@ -84,7 +84,7 @@ if [ ! -f "$KEYSTORE" ]; then
         -dname "CN=CamTV, OU=VestelGlass, O=CamTV, L=Atakum, ST=Samsun, C=TR" >/dev/null 2>&1
 fi
 
-OUT_APK="$DIST_DIR/CamTV-Vestel-Glass-v3.4.2.apk"
+OUT_APK="$DIST_DIR/CamTV-Vestel-Glass-v3.4.3.apk"
 "$APKSIGNER" sign \
     --ks "$KEYSTORE" \
     --ks-key-alias camtv \
