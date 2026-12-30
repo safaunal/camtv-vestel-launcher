@@ -3,6 +3,8 @@ package tr.vestel.glasslauncher
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Rect
@@ -16,8 +18,15 @@ import kotlin.math.sin
  * Low-overhead living Liquid Glass backdrop supporting BOTH Light Frosted and Dark Smoked modes
  * with smooth analogous gradient morphing matched to the currently focused app's logo color.
  * Renders onto a compact 240x135 bitmap and upscales smoothly — zero costly blur shaders on Android 11 TV.
+ * Uses Matrix-transformed unit RadialGradient slots to avoid per-frame shader allocations.
  */
 class LiquidBackdropView(context: Context) : View(context) {
+
+    private class CachedOrbSlot {
+        var colorArgb: Int = 0
+        var shader: RadialGradient? = null
+        val matrix = Matrix()
+    }
 
     private var palette: GlassPalette = GlassTheme.resolveActivePalette(GlassPalette.AUTO)
     private var intensity: DynamicBgIntensity = DynamicBgIntensity.BALANCED
@@ -37,6 +46,7 @@ class LiquidBackdropView(context: Context) : View(context) {
     private var tgtOrb4: Int = palette.blob4
 
     private var lastAccentColor: Int = 0
+    private var focusStrength: Float = 0.75f
     private var running = false
     private var ambientMode = false
     private var idleStopAtMs: Long = 0L
@@ -58,7 +68,9 @@ class LiquidBackdropView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val leftScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val orbSlots = Array(6) { CachedOrbSlot() }
     private var buffer: Bitmap? = null
     private var bufferCanvas: Canvas? = null
     private val destRect = Rect()
@@ -131,8 +143,10 @@ class LiquidBackdropView(context: Context) : View(context) {
     }
 
     fun setFocusAmbientColor(color: Int, strength: Float = 0.75f) {
-        if (lastAccentColor == color && running) return
+        val clamped = strength.coerceIn(0.2f, 1.0f)
+        if (lastAccentColor == color && focusStrength == clamped && running) return
         lastAccentColor = color
+        focusStrength = clamped
         recomputeTargets()
         wakeAnimation(1400L)
     }
@@ -162,7 +176,8 @@ class LiquidBackdropView(context: Context) : View(context) {
 
     private fun recomputeTargets() {
         // Keep Obsidian aesthetic restrained & flagship (never loud neon!)
-        val mix = (intensity.blendFactor * if (palette.isDark) 0.42f else 0.75f).coerceIn(0f, 1f)
+        val baseWeight = if (palette.isDark) 0.42f else 0.75f
+        val mix = (intensity.blendFactor * baseWeight * (focusStrength / 0.75f)).coerceIn(0f, 1f)
         if (mix <= 0.01f || lastAccentColor == 0) {
             tgtBase = palette.baseColor
             tgtOrb1 = palette.blob1
@@ -222,28 +237,42 @@ class LiquidBackdropView(context: Context) : View(context) {
                 drawCenterCrop(canvas, cinema, w, h)
             }
 
-            // Editorial Obsidian Cinema Vignette so clock, weather & tiles stay razor-sharp
+            // Dual-Axis BeoCinema Editorial Vignette:
+            // 1. Vertical cinema floor + soft top feathering for clock/weather
+            // 2. Subtle left-lane reading scrim behind rail & Serif hero while upper-right art breathes
             if (w != lastVigW || h != lastVigH || palette.isDark != lastVigDark) {
                 lastVigW = w
                 lastVigH = h
                 lastVigDark = palette.isDark
-                vignettePaint.shader = android.graphics.LinearGradient(
+                vignettePaint.shader = LinearGradient(
                     0f, 0f, 0f, h.toFloat(),
                     if (palette.isDark) {
-                        intArrayOf(0x85090B10.toInt(), 0x36090B10.toInt(), 0xD6080A0F.toInt())
+                        intArrayOf(0x94080A0F.toInt(), 0x2A080A0F, 0x7A080A0F, 0xEA07090E.toInt())
                     } else {
-                        intArrayOf(0x9EEDF3FA.toInt(), 0x56EDF3FA.toInt(), 0xD1EDF3FA.toInt())
+                        intArrayOf(0xA6EDF3FA.toInt(), 0x4EEDF3FA, 0x8CEDF3FA.toInt(), 0xDCEAF1FA.toInt())
                     },
-                    floatArrayOf(0f, 0.44f, 1f),
+                    floatArrayOf(0f, 0.34f, 0.68f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                leftScrimPaint.shader = LinearGradient(
+                    0f, 0f, w * 0.62f, 0f,
+                    if (palette.isDark) {
+                        intArrayOf(0x9E080A0F.toInt(), 0x52080A0F, 0x00080A0F)
+                    } else {
+                        intArrayOf(0x88EDF3FA.toInt(), 0x38EDF3FA, 0x00EDF3FA)
+                    },
+                    floatArrayOf(0f, 0.48f, 1f),
                     Shader.TileMode.CLAMP
                 )
             }
             canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), vignettePaint)
+            canvas.drawRect(0f, 0f, w * 0.62f, h.toFloat(), leftScrimPaint)
 
             // Very subtle top-right ambient tint from focused app
             if (lastAccentColor != 0 && intensity.blendFactor > 0.01f) {
                 drawOrb(
                     canvas,
+                    slotIndex = 4,
                     cx = w * 0.80f,
                     cy = h * 0.14f,
                     radius = w * 0.46f,
@@ -265,6 +294,7 @@ class LiquidBackdropView(context: Context) : View(context) {
 
         drawOrb(
             bc,
+            slotIndex = 0,
             cx = bw * (0.78f + 0.05f * cos(t * 0.9f)),
             cy = bh * (0.16f + 0.05f * sin(t * 1.0f)),
             radius = bw * 0.56f,
@@ -273,6 +303,7 @@ class LiquidBackdropView(context: Context) : View(context) {
         )
         drawOrb(
             bc,
+            slotIndex = 1,
             cx = bw * (0.18f + 0.06f * sin(t * 1.1f)),
             cy = bh * (0.86f + 0.05f * cos(t * 0.8f)),
             radius = bw * 0.52f,
@@ -281,6 +312,7 @@ class LiquidBackdropView(context: Context) : View(context) {
         )
         drawOrb(
             bc,
+            slotIndex = 2,
             cx = bw * (0.24f + 0.05f * cos(t * 0.7f + 1.2f)),
             cy = bh * (0.20f + 0.05f * sin(t * 0.9f)),
             radius = bw * 0.46f,
@@ -289,6 +321,7 @@ class LiquidBackdropView(context: Context) : View(context) {
         )
         drawOrb(
             bc,
+            slotIndex = 3,
             cx = bw * (0.76f + 0.05f * sin(t * 0.8f + 2.0f)),
             cy = bh * (0.82f + 0.05f * cos(t * 1.0f)),
             radius = bw * 0.46f,
@@ -308,7 +341,7 @@ class LiquidBackdropView(context: Context) : View(context) {
         when {
             weatherCode >= 51 -> {
                 // Cool slate-teal mist + delicate diagonal raindrop light streaks in top glass zone
-                drawOrb(canvas, wf * 0.16f, hf * 0.10f, wf * 0.36f, 0xFF3A7CA5.toInt(), if (palette.isDark) 0.14f else 0.10f)
+                drawOrb(canvas, 5, wf * 0.16f, hf * 0.10f, wf * 0.36f, 0xFF3A7CA5.toInt(), if (palette.isDark) 0.14f else 0.10f)
                 rainPaint.color = if (palette.isDark) 0x1A9FD5FF else 0x1E2A6496
                 val phase = ((SystemClock.uptimeMillis() - startTime) % 2400L) / 2400f
                 for (i in 0 until 14) {
@@ -319,11 +352,11 @@ class LiquidBackdropView(context: Context) : View(context) {
             }
             weatherIsDay && weatherCode <= 1 -> {
                 // Crisp warm crystal sunlit shimmer at top-left
-                drawOrb(canvas, wf * 0.18f, hf * 0.08f, wf * 0.34f, 0xFFFFD580.toInt(), if (palette.isDark) 0.10f else 0.14f)
+                drawOrb(canvas, 5, wf * 0.18f, hf * 0.08f, wf * 0.34f, 0xFFFFD580.toInt(), if (palette.isDark) 0.10f else 0.14f)
             }
             !weatherIsDay -> {
                 // Deep obsidian-indigo night velvet at top-left
-                drawOrb(canvas, wf * 0.20f, hf * 0.10f, wf * 0.36f, 0xFF283A6B.toInt(), if (palette.isDark) 0.12f else 0.06f)
+                drawOrb(canvas, 5, wf * 0.20f, hf * 0.10f, wf * 0.36f, 0xFF283A6B.toInt(), if (palette.isDark) 0.12f else 0.06f)
             }
         }
     }
@@ -344,18 +377,32 @@ class LiquidBackdropView(context: Context) : View(context) {
 
     private fun drawOrb(
         c: Canvas,
+        slotIndex: Int,
         cx: Float,
         cy: Float,
         radius: Float,
         color: Int,
         alpha: Float
     ) {
-        orbPaint.shader = RadialGradient(
-            cx, cy, radius,
-            GlassTheme.withAlpha(color, alpha),
-            GlassTheme.withAlpha(color, 0f),
-            Shader.TileMode.CLAMP
-        )
+        if (radius <= 0.5f) return
+        val slot = orbSlots[slotIndex]
+        val argb = GlassTheme.withAlpha(color, alpha)
+        // Quantize color subtly while morphing or reuse exact shader once settled -> zero per-frame allocs in ambient drift
+        var shader = slot.shader
+        if (shader == null || slot.colorArgb != argb) {
+            slot.colorArgb = argb
+            shader = RadialGradient(
+                0f, 0f, 1f,
+                argb,
+                GlassTheme.withAlpha(color, 0f),
+                Shader.TileMode.CLAMP
+            )
+            slot.shader = shader
+        }
+        slot.matrix.setScale(radius, radius)
+        slot.matrix.postTranslate(cx, cy)
+        shader.setLocalMatrix(slot.matrix)
+        orbPaint.shader = shader
         c.drawCircle(cx, cy, radius, orbPaint)
     }
 }

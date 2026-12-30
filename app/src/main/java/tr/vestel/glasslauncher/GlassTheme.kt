@@ -6,7 +6,7 @@ import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import java.util.Calendar
 
 object GlassTheme {
@@ -34,8 +34,10 @@ object GlassTheme {
     const val INK_SECONDARY = LIGHT_INK_SECONDARY
     const val INK_TERTIARY = LIGHT_INK_TERTIARY
 
-    private val focusInterpolator = OvershootInterpolator(1.30f)
-    private val blurInterpolator = DecelerateInterpolator(1.8f)
+    // Weighted flagship tvOS / BeoCinema motion curves (instant takeoff, velvety zero-jitter settle)
+    private val focusInterpolator = PathInterpolator(0.20f, 1.0f, 0.32f, 1.0f)
+    private val blurInterpolator = PathInterpolator(0.25f, 0.1f, 0.25f, 1.0f)
+    val drawerInterpolator = PathInterpolator(0.16f, 1.0f, 0.30f, 1.0f)
 
     fun inkPrimary(isDark: Boolean): Int = if (isDark) DARK_INK_PRIMARY else LIGHT_INK_PRIMARY
     fun inkSecondary(isDark: Boolean): Int = if (isDark) DARK_INK_SECONDARY else LIGHT_INK_SECONDARY

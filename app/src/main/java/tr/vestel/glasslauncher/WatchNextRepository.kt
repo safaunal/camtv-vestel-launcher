@@ -38,7 +38,7 @@ class WatchNextRepository(
             return (value.allocationByteCount / 1024).coerceAtLeast(1)
         }
     }
-    private val cinemetaUrlCache = HashMap<String, String>()
+    private val cinemetaUrlCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val thumbDir = File(context.cacheDir, "watch_next_thumbs").apply { mkdirs() }
 
     companion object {
@@ -404,17 +404,22 @@ class WatchNextRepository(
     }
 
     private fun saveThumbToDisk(file: File, bmp: Bitmap) {
+        val tmp = File(thumbDir, "${file.name}.tmp")
         try {
-            FileOutputStream(file).use { fos ->
+            FileOutputStream(tmp).use { fos ->
                 bmp.compress(Bitmap.CompressFormat.JPEG, 82, fos)
             }
-            val files = thumbDir.listFiles() ?: return
+            if (!tmp.renameTo(file)) {
+                tmp.delete()
+            }
+            val files = thumbDir.listFiles { f -> f.isFile && !f.name.endsWith(".tmp") } ?: return
             if (files.size > MAX_DISK_THUMBS) {
                 files.sortedBy { it.lastModified() }
                     .take(files.size - MAX_DISK_THUMBS)
                     .forEach { it.delete() }
             }
         } catch (_: Throwable) {
+            try { tmp.delete() } catch (_: Throwable) {}
         }
     }
 

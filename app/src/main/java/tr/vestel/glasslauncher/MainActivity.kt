@@ -578,7 +578,7 @@ class MainActivity : Activity() {
     private fun triggerEdgeElasticRebound(view: View, keyCode: Int) {
         if (!view.isAttachedToWindow) return
         val now = SystemClock.uptimeMillis()
-        if (now - lastReboundTime < 135L) return
+        if (now - lastReboundTime < 160L) return
         lastReboundTime = now
 
         val density = view.resources.displayMetrics.density
@@ -586,91 +586,87 @@ class MainActivity : Activity() {
             view.cameraDistance = 2200f * density
         }
         val nudgePx = dpF(3.8f)
-        val curX = view.translationX
         val curY = view.translationY
+        val focusSettled = kotlin.math.abs(view.rotationY) < 0.5f && kotlin.math.abs(view.rotationX) < 0.5f
         val origScaleX = view.scaleX
         val origScaleY = view.scaleY
 
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                view.animate().cancel()
-                view.animate()
-                    .translationX(curX - nudgePx)
+                val anim = view.animate()
+                    .translationX(-nudgePx)
                     .rotationY(-3.8f)
-                    .scaleX(origScaleX * 0.965f)
                     .setDuration(45L)
                     .setInterpolator(LinearInterpolator())
                     .withLayer()
-                    .withEndAction {
-                        view.animate()
-                            .translationX(curX)
-                            .rotationY(0f)
-                            .scaleX(origScaleX)
-                            .setDuration(95L)
-                            .setInterpolator(OvershootInterpolator(1.22f))
-                            .withLayer()
-                            .start()
-                    }.start()
+                if (focusSettled) anim.scaleX(origScaleX * 0.965f)
+                anim.withEndAction {
+                    val back = view.animate()
+                        .translationX(0f)
+                        .rotationY(0f)
+                        .setDuration(95L)
+                        .setInterpolator(OvershootInterpolator(1.22f))
+                        .withLayer()
+                    if (focusSettled) back.scaleX(origScaleX)
+                    back.start()
+                }.start()
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                view.animate().cancel()
-                view.animate()
-                    .translationX(curX + nudgePx)
+                val anim = view.animate()
+                    .translationX(nudgePx)
                     .rotationY(3.8f)
-                    .scaleX(origScaleX * 0.965f)
                     .setDuration(45L)
                     .setInterpolator(LinearInterpolator())
                     .withLayer()
-                    .withEndAction {
-                        view.animate()
-                            .translationX(curX)
-                            .rotationY(0f)
-                            .scaleX(origScaleX)
-                            .setDuration(95L)
-                            .setInterpolator(OvershootInterpolator(1.22f))
-                            .withLayer()
-                            .start()
-                    }.start()
+                if (focusSettled) anim.scaleX(origScaleX * 0.965f)
+                anim.withEndAction {
+                    val back = view.animate()
+                        .translationX(0f)
+                        .rotationY(0f)
+                        .setDuration(95L)
+                        .setInterpolator(OvershootInterpolator(1.22f))
+                        .withLayer()
+                    if (focusSettled) back.scaleX(origScaleX)
+                    back.start()
+                }.start()
             }
             KeyEvent.KEYCODE_DPAD_UP -> {
-                view.animate().cancel()
-                view.animate()
+                val anim = view.animate()
                     .translationY(curY - nudgePx)
                     .rotationX(-3.0f)
-                    .scaleY(origScaleY * 0.965f)
                     .setDuration(45L)
                     .setInterpolator(LinearInterpolator())
                     .withLayer()
-                    .withEndAction {
-                        view.animate()
-                            .translationY(curY)
-                            .rotationX(0f)
-                            .scaleY(origScaleY)
-                            .setDuration(95L)
-                            .setInterpolator(OvershootInterpolator(1.22f))
-                            .withLayer()
-                            .start()
-                    }.start()
+                if (focusSettled) anim.scaleY(origScaleY * 0.965f)
+                anim.withEndAction {
+                    val back = view.animate()
+                        .translationY(curY)
+                        .rotationX(0f)
+                        .setDuration(95L)
+                        .setInterpolator(OvershootInterpolator(1.22f))
+                        .withLayer()
+                    if (focusSettled) back.scaleY(origScaleY)
+                    back.start()
+                }.start()
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                view.animate().cancel()
-                view.animate()
+                val anim = view.animate()
                     .translationY(curY + nudgePx)
                     .rotationX(3.0f)
-                    .scaleY(origScaleY * 0.965f)
                     .setDuration(45L)
                     .setInterpolator(LinearInterpolator())
                     .withLayer()
-                    .withEndAction {
-                        view.animate()
-                            .translationY(curY)
-                            .rotationX(0f)
-                            .scaleY(origScaleY)
-                            .setDuration(95L)
-                            .setInterpolator(OvershootInterpolator(1.22f))
-                            .withLayer()
-                            .start()
-                    }.start()
+                if (focusSettled) anim.scaleY(origScaleY * 0.965f)
+                anim.withEndAction {
+                    val back = view.animate()
+                        .translationY(curY)
+                        .rotationX(0f)
+                        .setDuration(95L)
+                        .setInterpolator(OvershootInterpolator(1.22f))
+                        .withLayer()
+                    if (focusSettled) back.scaleY(origScaleY)
+                    back.start()
+                }.start()
             }
         }
     }
@@ -1253,19 +1249,24 @@ class MainActivity : Activity() {
             )
         )
 
-        // Layer 2.6: Floating Per-Icon Top Bar Tooltip (always directly underneath the focused icon!)
+        // Layer 2.6: Floating Smoked-Glass Tooltip (Top Bar icons + Left Architectural Rail labels)
         topBarTooltip = TextView(this).apply {
             visibility = View.INVISIBLE
             alpha = 0f
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(if (isDark) 0xF5FFFFFF.toInt() else GlassTheme.inkPrimary(false))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(if (isDark) 0xF5F4F1EA.toInt() else GlassTheme.inkPrimary(false))
             typeface = fontMedium
+            letterSpacing = 0.03f
             includeFontPadding = false
-            setPadding(dp(11f), dp(4f), dp(11f), dp(4f))
-            background = GradientDrawable().apply {
+            elevation = dpF(12f)
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                if (isDark) intArrayOf(0xF020242E.toInt(), 0xF511141B.toInt())
+                else intArrayOf(0xF5FFFFFF.toInt(), 0xF0EDF2FA.toInt())
+            ).apply {
                 cornerRadius = dpF(10f)
-                setColor(if (isDark) 0xE60B0E16.toInt() else 0xF2FFFFFF.toInt())
-                setStroke(dp(1f), if (isDark) 0x33FFFFFF else 0x22000000)
+                setStroke(dp(1f), if (isDark) 0x3AF4F1EA else 0x26101D2E)
             }
         }
         rootFrame.addView(
@@ -1347,7 +1348,39 @@ class MainActivity : Activity() {
         topBarTooltip.translationY = anchorBottomY.toFloat()
         topBarTooltip.visibility = View.VISIBLE
         topBarTooltip.animate().cancel()
-        topBarTooltip.animate().alpha(1f).setDuration(130L).start()
+        topBarTooltip.animate()
+            .alpha(1f)
+            .setDuration(140L)
+            .setInterpolator(GlassTheme.drawerInterpolator)
+            .start()
+    }
+
+    private fun showRailTooltip(anchor: View, label: String) {
+        if (anchor.width <= 0 || anchor.height <= 0) return
+        topBarTooltip.text = label
+        topBarTooltip.measure(
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val tipH = topBarTooltip.measuredHeight
+        val anchorLoc = IntArray(2)
+        val rootLoc = IntArray(2)
+        anchor.getLocationInWindow(anchorLoc)
+        rootFrame.getLocationInWindow(rootLoc)
+
+        val targetX = (anchorLoc[0] - rootLoc[0]) + anchor.width + dpF(10f)
+        val targetY = (anchorLoc[1] - rootLoc[1]) + (anchor.height - tipH) * 0.5f
+
+        topBarTooltip.animate().cancel()
+        topBarTooltip.translationX = targetX - dpF(6f)
+        topBarTooltip.translationY = targetY
+        topBarTooltip.visibility = View.VISIBLE
+        topBarTooltip.animate()
+            .alpha(1f)
+            .translationX(targetX)
+            .setDuration(155L)
+            .setInterpolator(GlassTheme.drawerInterpolator)
+            .start()
     }
 
     private fun hideTopBarTooltip(expectedLabel: String) {
@@ -1552,7 +1585,7 @@ class MainActivity : Activity() {
         return tv
     }
 
-    /** OHALOS v3.4 — L1 Floating Obsidian Pill Left Rail (Smoked-Glass Capsule + Inverted Ivory Focus Pill). */
+    /** OHALOS v3.4 — L1 Floating Obsidian Pill Left Rail (Smoked-Glass Capsule + Inverted Ivory Focus Pill + Floating Label). */
     private fun buildLeftRail(): FrameLayout {
         val capsuleBg = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
@@ -1591,6 +1624,8 @@ class MainActivity : Activity() {
             val row = FrameLayout(this).apply {
                 isFocusable = true
                 isClickable = true
+                clipChildren = false
+                clipToPadding = false
                 descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1630,10 +1665,13 @@ class MainActivity : Activity() {
             row.setOnFocusChangeListener { v, hasFocus ->
                 if (hasFocus) {
                     elasticFocusOverlay.hide()
-                    v.animate().scaleX(1.07f).scaleY(1.07f).setDuration(140L).start()
+                    v.animate().scaleX(1.07f).scaleY(1.07f).setDuration(155L)
+                        .setInterpolator(GlassTheme.drawerInterpolator).start()
                     updateNavTabVisuals()
+                    showRailTooltip(v, tooltip)
                 } else {
                     v.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                    hideTopBarTooltip(tooltip)
                     mainHandler.post { updateNavTabVisuals() }
                 }
             }
@@ -1945,7 +1983,10 @@ class MainActivity : Activity() {
         }
         applyUrbanistRecursive(contentView)
         val skipFade = reorderingPkg != null
-        if (!skipFade) contentView.alpha = 0f
+        if (!skipFade) {
+            contentView.alpha = 0f
+            contentView.translationX = dpF(10f)
+        }
         tabContentHost.addView(
             contentView,
             FrameLayout.LayoutParams(
@@ -1953,7 +1994,15 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
-        if (!skipFade) contentView.animate().alpha(1f).setDuration(170L).start()
+        if (!skipFade) {
+            contentView.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(210L)
+                .setInterpolator(GlassTheme.drawerInterpolator)
+                .withLayer()
+                .start()
+        }
         updateClockAndStatus()
         applyWeatherToUi(currentWeather)
         updateCinemaCaptionUi()
@@ -1999,6 +2048,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(4f), 0, dp(72f))
         }
 
+        val shadowCol = if (isDark) 0x88000000.toInt() else 0x00000000
         val clockCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         stageClockText = TextView(this).apply {
             text = clockFormat.format(Date())
@@ -2007,6 +2057,7 @@ class MainActivity : Activity() {
             typeface = fontRegular
             includeFontPadding = false
             letterSpacing = -0.02f
+            if (isDark) setShadowLayer(dpF(6f), 0f, dpF(2f), shadowCol)
         }
         clockCol.addView(stageClockText)
 
@@ -2017,11 +2068,12 @@ class MainActivity : Activity() {
             typeface = fontMedium
             letterSpacing = 0.08f
             setPadding(0, dp(3f), 0, 0)
+            if (isDark) setShadowLayer(dpF(4f), 0f, dpF(1f), shadowCol)
         }
         clockCol.addView(stageDateText)
         topRow.addView(clockCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        // Pure-typography clickable Atakum Weather (zero pill border)
+        // Pure-typography clickable Atakum Weather (zero pill border at rest, refined glass border on focus)
         val weatherTouchBg = GradientDrawable().apply {
             cornerRadius = dpF(12f)
             setColor(Color.TRANSPARENT)
@@ -2046,6 +2098,7 @@ class MainActivity : Activity() {
             setTextColor(boneSecondary())
             typeface = fontRegular
             setPadding(0, 0, dp(6f), 0)
+            if (isDark) setShadowLayer(dpF(4f), 0f, dpF(1f), shadowCol)
         }
         tempRow.addView(stageCityText)
         stageTempText = TextView(this).apply {
@@ -2054,6 +2107,7 @@ class MainActivity : Activity() {
             setTextColor(bonePrimary())
             typeface = fontSemiBold
             includeFontPadding = false
+            if (isDark) setShadowLayer(dpF(5f), 0f, dpF(1.5f), shadowCol)
         }
         tempRow.addView(stageTempText)
         weatherBox.addView(tempRow)
@@ -2070,10 +2124,12 @@ class MainActivity : Activity() {
         weatherBox.setOnFocusChangeListener { v, hasFocus ->
             if (hasFocus) {
                 forYouScrollView?.smoothScrollTo(0, 0)
-                weatherTouchBg.setColor(if (isDark) 0x24F4F1EA else 0x33101D2E)
+                weatherTouchBg.setColor(if (isDark) 0x22F4F1EA else 0x2A101D2E)
+                weatherTouchBg.setStroke(dp(1f), if (isDark) 0x52F4F1EA else 0x440A84FF)
                 elasticFocusOverlay.hide()
             } else {
                 weatherTouchBg.setColor(Color.TRANSPARENT)
+                weatherTouchBg.setStroke(0, Color.TRANSPARENT)
             }
             GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.04f, liftDp = 1f)
         }
@@ -2096,7 +2152,7 @@ class MainActivity : Activity() {
 
         // Editorial Serif Hero Block (aligned strictly on left axis, ZERO dot! Clickable -> Film/Dizi Detay & Fragman)
         val heroFocusBg = GradientDrawable().apply {
-            cornerRadius = dpF(12f)
+            cornerRadius = dpF(14f)
             setColor(Color.TRANSPARENT)
         }
         val heroBlock = LinearLayout(this).apply {
@@ -2104,7 +2160,7 @@ class MainActivity : Activity() {
             background = heroFocusBg
             isFocusable = true
             isClickable = true
-            setPadding(dp(8f), dp(10f), dp(14f), dp(14f))
+            setPadding(dp(10f), dp(10f), dp(16f), dp(14f))
         }
         heroKickerText = TextView(this).apply {
             text = "SİNEMA ARKA PLANI"
@@ -2112,7 +2168,7 @@ class MainActivity : Activity() {
             setTextColor(boneTertiary())
             typeface = fontSemiBold
             letterSpacing = 0.16f
-            setShadowLayer(dpF(8f), 0f, dpF(2f), 0xB0000000.toInt())
+            if (isDark) setShadowLayer(dpF(8f), 0f, dpF(2f), 0xB0000000.toInt())
         }
         heroBlock.addView(heroKickerText)
 
@@ -2125,7 +2181,7 @@ class MainActivity : Activity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(4f), 0, 0)
-            setShadowLayer(dpF(16f), 0f, dpF(4f), 0xCC000000.toInt())
+            if (isDark) setShadowLayer(dpF(16f), 0f, dpF(4f), 0xCC000000.toInt())
         }
         heroBlock.addView(heroTitleText)
 
@@ -2137,7 +2193,7 @@ class MainActivity : Activity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(5f), 0, 0)
-            setShadowLayer(dpF(10f), 0f, dpF(2f), 0xB8000000.toInt())
+            if (isDark) setShadowLayer(dpF(10f), 0f, dpF(2f), 0xB8000000.toInt())
         }
         heroBlock.addView(heroSubText)
         val heroDetailHint = TextView(this).apply {
@@ -2145,8 +2201,9 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             setTextColor(bonePrimary())
             typeface = fontSemiBold
+            letterSpacing = 0.04f
             alpha = 0f
-            setPadding(0, dp(5f), 0, 0)
+            setPadding(0, dp(6f), 0, 0)
         }
         heroBlock.addView(heroDetailHint)
 
@@ -2154,10 +2211,12 @@ class MainActivity : Activity() {
             if (hasFocus) {
                 elasticFocusOverlay.hide()
                 forYouScrollView?.smoothScrollTo(0, 0)
-                heroFocusBg.setColor(if (isDark) 0x1CF4F1EA else 0x26101D2E)
-                heroDetailHint.animate().alpha(0.85f).setDuration(160L).start()
+                heroFocusBg.setColor(if (isDark) 0x1AF4F1EA else 0x24101D2E)
+                heroFocusBg.setStroke(dp(1f), if (isDark) 0x48F4F1EA else 0x440A84FF)
+                heroDetailHint.animate().alpha(0.90f).setDuration(160L).start()
             } else {
                 heroFocusBg.setColor(Color.TRANSPARENT)
+                heroFocusBg.setStroke(0, Color.TRANSPARENT)
                 heroDetailHint.animate().alpha(0f).setDuration(140L).start()
             }
             GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.015f, liftDp = 1f)
@@ -2178,7 +2237,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            leftMargin = -dp(8f)
+            leftMargin = -dp(10f)
             bottomMargin = dp(10f)
         })
 
@@ -2398,6 +2457,19 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
+        val cardSurface = BeoCardSurfaceView(
+            context = this,
+            cornerRadiusPx = dpF(18f),
+            accentColor = item.accentColor,
+            isDark = isDark,
+            drawGrain = false,
+            drawAccentBloom = false
+        )
+        card.addView(cardSurface, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
         val kineticLight = addKineticLightOverlay(card, dpF(18f), item.accentColor)
         val glintView = SpecularGlintView(this, dpF(18f))
         card.addView(glintView, FrameLayout.LayoutParams(
@@ -2407,6 +2479,7 @@ class MainActivity : Activity() {
 
         card.setOnFocusChangeListener { v, hasFocus ->
             glass.setFocusedState(false)
+            cardSurface.setCardFocused(hasFocus)
             kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
             v.elevation = dpF(if (hasFocus) 22f else 2f)
             GlassTheme.animateFocus(
@@ -2605,35 +2678,78 @@ class MainActivity : Activity() {
         }
     }
 
-    /** BeoCinema v3.0 Editorial Serif Hero Spotlight — updates kicker/title/subtitle without touching high-res cinema backdrop. */
-    private fun applyAppSpotlight(app: AppItem?) {
+    private fun setHeroContentSmooth(kickerText: String, titleText: String, subText: String, showSub: Boolean) {
         val kicker = heroKickerText ?: return
         val titleTv = heroTitleText ?: return
         val subTv = heroSubText ?: return
+        val changed = titleTv.text.toString() != titleText || kicker.text.toString() != kickerText
 
+        kicker.text = kickerText
+        titleTv.text = titleText
+        subTv.text = subText
+        subTv.visibility = if (showSub) View.VISIBLE else View.GONE
+
+        if (changed) {
+            val glidePx = dpF(5f)
+            titleTv.animate().cancel()
+            titleTv.alpha = 0.25f
+            titleTv.translationY = glidePx
+            titleTv.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(190L)
+                .setInterpolator(GlassTheme.drawerInterpolator)
+                .start()
+
+            kicker.animate().cancel()
+            kicker.alpha = 0.45f
+            kicker.animate().alpha(1f).setDuration(165L).start()
+
+            if (showSub) {
+                subTv.animate().cancel()
+                subTv.alpha = 0.35f
+                subTv.translationY = dpF(3f)
+                subTv.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(190L)
+                    .setInterpolator(GlassTheme.drawerInterpolator)
+                    .start()
+            }
+        }
+    }
+
+    /** BeoCinema v3.0 Editorial Serif Hero Spotlight — updates kicker/title/subtitle smoothly without touching high-res cinema backdrop. */
+    private fun applyAppSpotlight(app: AppItem?) {
         val (cinemaTitle, cinemaSub) = parseCinemaTitleAndSub()
         if (app == null) {
-            kicker.text = "SİNEMA ARKA PLANI"
-            titleTv.text = cinemaTitle
-            subTv.text = cinemaSub
-            subTv.visibility = if (cinemaSub.isNotBlank()) View.VISIBLE else View.GONE
+            setHeroContentSmooth(
+                kickerText = "SİNEMA ARKA PLANI",
+                titleText = cinemaTitle,
+                subText = cinemaSub,
+                showSub = cinemaSub.isNotBlank()
+            )
             return
         }
 
         val entry = prefs.getMediaHistory().firstOrNull { it.packageName == app.packageName }
         if (entry != null) {
-            kicker.text = "${app.label.uppercase(Locale("tr", "TR"))} · KALDIĞIN YERDEN"
-            titleTv.text = entry.title
             val tb = WatchNextRepository.formatTimeBadge(entry.positionMs, entry.durationMs)
             val rem = WatchNextRepository.formatRemaining(entry.positionMs, entry.durationMs)
             val parts = listOfNotNull(tb, rem, entry.subtitle.takeIf { it.isNotBlank() && it != entry.title })
-            subTv.text = parts.joinToString("  ·  ")
-            subTv.visibility = View.VISIBLE
+            setHeroContentSmooth(
+                kickerText = "${app.label.uppercase(Locale("tr", "TR"))} · KALDIĞIN YERDEN",
+                titleText = entry.title,
+                subText = parts.joinToString("  ·  "),
+                showSub = true
+            )
         } else {
-            kicker.text = "${app.label.uppercase(Locale("tr", "TR"))} · FAVORİ"
-            titleTv.text = if (currentCinemaCaption.isNotBlank()) cinemaTitle else app.label
-            subTv.text = shortTagForApp(app)
-            subTv.visibility = View.VISIBLE
+            setHeroContentSmooth(
+                kickerText = "${app.label.uppercase(Locale("tr", "TR"))} · FAVORİ",
+                titleText = if (currentCinemaCaption.isNotBlank()) cinemaTitle else app.label,
+                subText = shortTagForApp(app),
+                showSub = true
+            )
         }
     }
 
@@ -2730,35 +2846,15 @@ class MainActivity : Activity() {
             }
         }
 
+        var cardSurface: BeoCardSurfaceView? = null
         if (minimalMode) {
-            card.addView(object : View(this@MainActivity) {
-                private val gPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = GrainTexturePool.getShader()
-                    alpha = if (isDark) 22 else 12
-                }
-                private val washPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-                private val rF = android.graphics.RectF()
-                private var lastW = 0f
-                private var lastH = 0f
-                override fun onDraw(canvas: android.graphics.Canvas) {
-                    val w = width.toFloat()
-                    val h = height.toFloat()
-                    if (w <= 0f || h <= 0f) return
-                    rF.set(0f, 0f, w, h)
-                    if (w != lastW || h != lastH) {
-                        lastW = w
-                        lastH = h
-                        washPaint.shader = android.graphics.RadialGradient(
-                            w * 0.5f, h * 1.08f, kotlin.math.max(w, h) * 0.72f,
-                            GlassTheme.withAlpha(app.accentColor, if (isDark) 0.24f else 0.14f),
-                            0x00000000,
-                            android.graphics.Shader.TileMode.CLAMP
-                        )
-                    }
-                    canvas.drawRoundRect(rF, radius, radius, gPaint)
-                    canvas.drawRoundRect(rF, radius, radius, washPaint)
-                }
-            }, FrameLayout.LayoutParams(
+            cardSurface = BeoCardSurfaceView(
+                context = this,
+                cornerRadiusPx = radius,
+                accentColor = app.accentColor,
+                isDark = isDark
+            )
+            card.addView(cardSurface, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             ))
@@ -2829,6 +2925,7 @@ class MainActivity : Activity() {
 
         card.setOnFocusChangeListener { v, hasFocus ->
             if (isReorderActive) return@setOnFocusChangeListener
+            cardSurface?.setCardFocused(hasFocus)
             glass.setFocusedState(false)
 
             kineticLight.animate().cancel()
@@ -2845,7 +2942,6 @@ class MainActivity : Activity() {
                 keyCode = lastDpadKeyCode,
                 parallaxChild = content
             )
-
             if (hasFocus) {
                 elasticFocusOverlay.hide()
                 if (index == 0) {
@@ -3157,19 +3253,25 @@ class MainActivity : Activity() {
 
     private fun buildInputCard(input: TvInputItem, wide: Boolean, isLeftEdge: Boolean = false): View {
         val monoInk = bonePrimary()
+        val radius = dpF(14f)
         val isReorderActive = reorderingKind == ReorderKind.INPUT && reorderingPkg != null
         val isMovingThis = isReorderActive && reorderingPkg == input.id
         val inputIdx = tvInputs.indexOfFirst { it.id == input.id }
+        val accentTint = when {
+            input.isConnected -> 0xFF2EC27E.toInt()
+            input.kind == TvInputKind.TUNER -> 0xFF8CA6C8.toInt()
+            else -> 0xFFB8B3A8.toInt()
+        }
 
         val cardBg = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             if (isDark) {
-                intArrayOf(0xEB22252E.toInt(), 0xEE151820.toInt(), 0xF20E1016.toInt())
+                intArrayOf(0xEB222631.toInt(), 0xEE141720.toInt(), 0xF50C0E15.toInt())
             } else {
-                intArrayOf(0xEEFFFFFF.toInt(), 0xEAEFF3FA.toInt(), 0xE6E4ECF6.toInt())
+                intArrayOf(0xF0FFFFFF.toInt(), 0xEAEFF3FA.toInt(), 0xE6E4ECF6.toInt())
             }
         ).apply {
-            cornerRadius = dpF(14f)
+            cornerRadius = radius
             setStroke(
                 dp(if (isMovingThis) 1.6f else 1f),
                 if (isMovingThis) 0xB8F4F1EA.toInt() else (if (isDark) 0x18F4F1EA else 0x24101D2E)
@@ -3182,6 +3284,7 @@ class MainActivity : Activity() {
             isFocusable = true
             isClickable = true
             isLongClickable = true
+            clipChildren = true
             layoutParams = if (wide) {
                 LinearLayout.LayoutParams(dp(208f), dp(86f)).apply { rightMargin = dp(12f) }
             } else {
@@ -3202,6 +3305,17 @@ class MainActivity : Activity() {
             }
         }
 
+        val cardSurface = BeoCardSurfaceView(
+            context = this,
+            cornerRadiusPx = radius,
+            accentColor = accentTint,
+            isDark = isDark
+        )
+        card.addView(cardSurface, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
         val rowInner = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -3211,6 +3325,7 @@ class MainActivity : Activity() {
             background = GradientDrawable().apply {
                 cornerRadius = dpF(11f)
                 setColor(if (isDark) 0x18F4F1EA else 0x16101D2E)
+                setStroke(dp(1f), if (isDark) 0x1FF4F1EA else 0x18101D2E)
             }
         }
         iconWrap.addView(QuickIconView(
@@ -3228,15 +3343,28 @@ class MainActivity : Activity() {
             input.hdmiNumber > 0 -> "HAZIR · HDMI ${input.hdmiNumber}"
             else -> "GİRİŞ"
         }
-        tCol.addView(TextView(this).apply {
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        if (input.isConnected) {
+            statusRow.addView(View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(0xFF34D399.toInt())
+                }
+            }, LinearLayout.LayoutParams(dp(6f), dp(6f)).apply { rightMargin = dp(6f) })
+        }
+        statusRow.addView(TextView(this).apply {
             text = statusLabel
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
-            setTextColor(boneTertiary())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setTextColor(if (input.isConnected && isDark) 0xCCA7F3D0.toInt() else boneTertiary())
             typeface = fontSemiBold
             letterSpacing = 0.12f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
+        tCol.addView(statusRow)
         tCol.addView(TextView(this).apply {
             text = input.label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
@@ -3260,8 +3388,8 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
-        val kineticLight = addKineticLightOverlay(card, dpF(14f), 0xFFF4F1EA.toInt())
-        val glintView = SpecularGlintView(this, dpF(14f))
+        val kineticLight = addKineticLightOverlay(card, radius, 0xFFF4F1EA.toInt())
+        val glintView = SpecularGlintView(this, radius)
         card.addView(glintView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
@@ -3273,6 +3401,7 @@ class MainActivity : Activity() {
 
         card.setOnFocusChangeListener { v, hasFocus ->
             if (isReorderActive) return@setOnFocusChangeListener
+            cardSurface.setCardFocused(hasFocus)
             kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
             v.elevation = dpF(if (hasFocus) 16f else 2f)
             GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 4f, keyCode = lastDpadKeyCode)
@@ -3495,6 +3624,10 @@ class MainActivity : Activity() {
         }
         appsGridLayout = grid
 
+        val orderedIndexMap = HashMap<String, Int>(allApps.size)
+        allApps.forEachIndexed { idx, item -> orderedIndexMap[item.packageName] = idx }
+        val totalOrdered = allApps.size
+
         val cols = 5
         filtered.chunked(cols).forEach { chunk ->
             val row = LinearLayout(this).apply {
@@ -3507,7 +3640,8 @@ class MainActivity : Activity() {
                 ).apply { bottomMargin = dp(12f) }
             }
             chunk.forEachIndexed { colIdx, app ->
-                val card = buildGridAppCard(app, isFirstCol = colIdx == 0)
+                val gridIdx = orderedIndexMap[app.packageName] ?: -1
+                val card = buildGridAppCard(app, isFirstCol = colIdx == 0, gridIdx = gridIdx, totalOrdered = totalOrdered)
                 if (firstTabContentView == null) firstTabContentView = card
                 row.addView(card)
             }
@@ -3524,25 +3658,28 @@ class MainActivity : Activity() {
         return col
     }
 
-    private fun buildGridAppCard(app: AppItem, isFirstCol: Boolean): View {
-        val radius = dpF(12f)
+    private fun buildGridAppCard(
+        app: AppItem,
+        isFirstCol: Boolean,
+        gridIdx: Int,
+        totalOrdered: Int
+    ): View {
+        val radius = dpF(13f)
         val isReorderActive = reorderingKind == ReorderKind.GRID_APP && reorderingPkg != null
         val isMoving = isReorderActive && reorderingPkg == app.packageName
-        val allOrdered = getOrderedAllApps()
-        val gridIdx = allOrdered.indexOfFirst { it.packageName == app.packageName }
 
         val bg = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             if (isDark) {
-                intArrayOf(0xEB22252E.toInt(), 0xEE151820.toInt(), 0xF20E1016.toInt())
+                intArrayOf(0xEB222631.toInt(), 0xEE141720.toInt(), 0xF50C0E15.toInt())
             } else {
-                intArrayOf(0xEBFFFFFF.toInt(), 0xE6EFF3FA.toInt(), 0xE2E5ECF6.toInt())
+                intArrayOf(0xF0FFFFFF.toInt(), 0xEAEFF3FA.toInt(), 0xE6E4ECF6.toInt())
             }
         ).apply {
             cornerRadius = radius
             setStroke(
                 dp(if (isMoving) 1.9f else 1f),
-                if (isMoving) 0xFFF4F1EA.toInt() else (if (isDark) 0x1AF4F1EA else 0x26101D2E)
+                if (isMoving) 0xFFF4F1EA.toInt() else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
             )
         }
         val card = FrameLayout(this).apply {
@@ -3551,6 +3688,7 @@ class MainActivity : Activity() {
             isFocusable = true
             isClickable = true
             isLongClickable = true
+            clipChildren = true
             layoutParams = LinearLayout.LayoutParams(0, dp(104f), 1f).apply {
                 leftMargin = dp(6f)
                 rightMargin = dp(6f)
@@ -3566,6 +3704,16 @@ class MainActivity : Activity() {
                 alpha = 0.55f
             }
         }
+        val cardSurface = BeoCardSurfaceView(
+            context = this,
+            cornerRadiusPx = radius,
+            accentColor = app.accentColor,
+            isDark = isDark
+        )
+        card.addView(cardSurface, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -3599,11 +3747,12 @@ class MainActivity : Activity() {
         ))
 
         if (isMoving) {
-            addMoveChevrons(card, showLeft = gridIdx > 0, showRight = gridIdx in 0 until allOrdered.size - 1)
+            addMoveChevrons(card, showLeft = gridIdx > 0, showRight = gridIdx in 0 until totalOrdered - 1)
         }
 
         card.setOnFocusChangeListener { v, hasFocus ->
             if (isReorderActive) return@setOnFocusChangeListener
+            cardSurface.setCardFocused(hasFocus)
             kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
             v.elevation = dpF(if (hasFocus) 18f else 2f)
             GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.11f, liftDp = 6f, keyCode = lastDpadKeyCode)
@@ -3925,6 +4074,11 @@ class MainActivity : Activity() {
         applyUrbanistRecursive(cardView)
         lastFocusedBeforeModal = currentFocus
         elasticFocusOverlay.hide()
+        if (::topBarTooltip.isInitialized) {
+            topBarTooltip.animate().cancel()
+            topBarTooltip.alpha = 0f
+            topBarTooltip.visibility = View.INVISIBLE
+        }
         setBackgroundFocusBlocked(true)
 
         overlayHost.removeAllViews()
@@ -3949,10 +4103,16 @@ class MainActivity : Activity() {
             Gravity.CENTER
         ))
 
-        cardView.scaleX = 0.94f
-        cardView.scaleY = 0.94f
+        cardView.scaleX = 0.95f
+        cardView.scaleY = 0.95f
         overlayHost.animate().alpha(1f).setDuration(170L).start()
-        cardView.animate().scaleX(1f).scaleY(1f).setDuration(210L).start()
+        cardView.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(220L)
+            .setInterpolator(GlassTheme.drawerInterpolator)
+            .withLayer()
+            .start()
 
         mainHandler.post {
             val target = initialFocus ?: cardView
@@ -3965,6 +4125,11 @@ class MainActivity : Activity() {
         applyUrbanistRecursive(drawerView)
         lastFocusedBeforeModal = currentFocus
         elasticFocusOverlay.hide()
+        if (::topBarTooltip.isInitialized) {
+            topBarTooltip.animate().cancel()
+            topBarTooltip.alpha = 0f
+            topBarTooltip.visibility = View.INVISIBLE
+        }
         setBackgroundFocusBlocked(true)
 
         overlayHost.removeAllViews()
@@ -4001,9 +4166,14 @@ class MainActivity : Activity() {
             rightMargin = margin
         })
 
-        drawerView.translationX = dpF(36f)
-        overlayHost.animate().alpha(1f).setDuration(170L).start()
-        drawerView.animate().translationX(0f).setDuration(220L).start()
+        drawerView.translationX = dpF(42f)
+        overlayHost.animate().alpha(1f).setDuration(180L).start()
+        drawerView.animate()
+            .translationX(0f)
+            .setDuration(240L)
+            .setInterpolator(GlassTheme.drawerInterpolator)
+            .withLayer()
+            .start()
 
         mainHandler.post {
             val target = initialFocus ?: drawerView
@@ -4587,37 +4757,26 @@ class MainActivity : Activity() {
             clipToPadding = true
         }
 
-        // Subtle monochromatic film grain clipped strictly to drawer pill
-        drawer.addView(object : View(this@MainActivity) {
-            private val gPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                shader = GrainTexturePool.getShader()
-                alpha = if (isDark) 22 else 14
-            }
-            private val cPath = android.graphics.Path()
-            private val rF = android.graphics.RectF()
-            override fun onDraw(canvas: android.graphics.Canvas) {
-                val w = width.toFloat()
-                val h = height.toFloat()
-                if (w <= 0f || h <= 0f) return
-                rF.set(0f, 0f, w, h)
-                val s = canvas.save()
-                cPath.reset()
-                cPath.addRoundRect(rF, radius, radius, android.graphics.Path.Direction.CW)
-                canvas.clipPath(cPath)
-                canvas.drawRect(rF, gPaint)
-                canvas.restoreToCount(s)
-            }
-        }, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        ))
+        // Machined glass panel overlay: fine film grain + subtle upper sheen + top metallic catch-light bevel
+        drawer.addView(
+            BeoPanelOverlayView(
+                context = this,
+                cornerRadiusPx = radius,
+                isDark = isDark,
+                drawGrain = true
+            ),
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
 
         val shell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16f), dp(18f), dp(16f), dp(14f))
         }
 
-        // Header — Editorial Serif + v3.0 BeoCinema
+        // Header — Editorial Serif + v3.2 BeoCinema
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -4634,12 +4793,17 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f)
             setTextColor(boneTertiary())
             typeface = fontMedium
+            letterSpacing = 0.04f
         })
         shell.addView(header)
 
-        // Subtle header divider
+        // Subtle feathered header divider
         shell.addView(View(this).apply {
-            setBackgroundColor(if (isDark) 0x1AF4F1EA else 0x1E101D2E)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                if (isDark) intArrayOf(0x00F4F1EA, 0x24F4F1EA, 0x24F4F1EA, 0x00F4F1EA)
+                else intArrayOf(0x00101D2E, 0x22101D2E, 0x22101D2E, 0x00101D2E)
+            )
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)).apply {
             bottomMargin = dp(10f)
         })
@@ -4677,16 +4841,28 @@ class MainActivity : Activity() {
                 background = rowBg
                 isFocusable = true
                 isClickable = true
-                setPadding(dp(13f), dp(11f), dp(13f), dp(11f))
+                setPadding(dp(10f), dp(11f), dp(13f), dp(11f))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(7f) }
             }
+            // Signature R2 Platinum Left Focus Pill (echoes the Left Architectural Rail)
+            val focusBar = View(this).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dpF(2f)
+                    setColor(if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                }
+                alpha = 0f
+                scaleY = 0.35f
+            }
+            row.addView(focusBar, LinearLayout.LayoutParams(dp(2.5f), dp(18f)).apply {
+                rightMargin = dp(9f)
+            })
             val kTv = TextView(this).apply {
                 text = label
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
-                setTextColor(bonePrimary())
+                setTextColor(boneSecondary())
                 typeface = fontMedium
                 includeFontPadding = false
                 maxLines = 1
@@ -4709,16 +4885,20 @@ class MainActivity : Activity() {
 
             // Crisp focus state with ZERO scaleX overflow so left/right borders never clip!
             row.setOnFocusChangeListener { _, hasFocus ->
+                focusBar.animate().cancel()
                 if (hasFocus) {
-                    rowBg.setColor(if (isDark) 0x24F4F1EA else 0xF2FFFFFF.toInt())
-                    rowBg.setStroke(dp(1.6f), if (isDark) 0xCCF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                    rowBg.setColor(if (isDark) 0x26F4F1EA else 0xF5FFFFFF.toInt())
+                    rowBg.setStroke(dp(1.5f), if (isDark) 0xD2F4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
                     kTv.setTextColor(bonePrimary())
                     vTv.setTextColor(bonePrimary())
+                    focusBar.animate().alpha(1f).scaleY(1f).setDuration(165L)
+                        .setInterpolator(GlassTheme.drawerInterpolator).start()
                 } else {
                     rowBg.setColor(if (isDark) 0x0DF4F1EA else 0x6EFFFFFF)
                     rowBg.setStroke(dp(1f), if (isDark) 0x18F4F1EA else 0x20101D2E)
-                    kTv.setTextColor(bonePrimary())
+                    kTv.setTextColor(boneSecondary())
                     vTv.setTextColor(valueColor)
+                    focusBar.animate().alpha(0f).scaleY(0.35f).setDuration(120L).start()
                 }
             }
 
@@ -5752,6 +5932,19 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
+        val cardSurface = BeoCardSurfaceView(
+            context = this,
+            cornerRadiusPx = radius,
+            accentColor = 0xFFF4F1EA.toInt(),
+            isDark = true,
+            drawGrain = series.posterUrl.isBlank(),
+            drawAccentBloom = false
+        )
+        card.addView(cardSurface, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
         val kineticLight = addKineticLightOverlay(card, radius, 0xFFF4F1EA.toInt())
         val glintView = SpecularGlintView(this, radius)
         card.addView(glintView, FrameLayout.LayoutParams(
@@ -5760,6 +5953,7 @@ class MainActivity : Activity() {
         ))
 
         card.setOnFocusChangeListener { v, hasFocus ->
+            cardSurface.setCardFocused(hasFocus)
             kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
             v.elevation = dpF(if (hasFocus) 18f else 2f)
             GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.09f, liftDp = 6f, keyCode = lastDpadKeyCode)

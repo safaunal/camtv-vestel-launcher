@@ -2,11 +2,10 @@ package tr.vestel.glasslauncher
 
 import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -20,7 +19,7 @@ import android.view.animation.DecelerateInterpolator
  * CamTV v2.4.1 — Tall Anthracite & Monochromatic Film-Grain Platinum Volume HUD (78x376dp):
  * - Elongated 4.82:1 vertical capsule feels ultra-slim on TV while guaranteeing 100% coverage
  *   of Vestel's native VolumeDialogImpl.
- * - Multi-stop smoked anthracite-titanium diagonal gradient + pre-baked 128x128 tileable
+ * - Multi-stop smoked anthracite-titanium diagonal gradient + shared 128x128 tileable
  *   monochromatic film grain BitmapShader (zero per-frame allocation, 60fps).
  * - Recessed 5.5dp machined groove with luminous platinum-white vertical fill & tip aura.
  * - Custom SF Symbols / Bang & Olufsen minimalist vector speaker with dynamic 1/2/3 wave arcs.
@@ -72,10 +71,13 @@ class VolumeHudView(context: Context) : View(context) {
         letterSpacing = -0.02f
     }
 
-    private var grainBitmap: Bitmap? = null
     private var cachedW = -1
     private var cachedH = -1
     private var cachedDark = false
+    private var cachedFillMuted: Boolean? = null
+    private var cachedTipShader: RadialGradient? = null
+    private var cachedTipRadius = -1f
+    private val tipMatrix = Matrix()
 
     private val autoHideRunnable = Runnable {
         animate()
@@ -103,10 +105,8 @@ class VolumeHudView(context: Context) : View(context) {
             Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
 
-        // Pre-bake a 128x128 tileable monochromatic film-grain texture once (0% CPU during draw)
-        val bmp = createMonochromeGrainBitmap(128)
-        grainBitmap = bmp
-        grainPaint.shader = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        // Reuse shared 128x128 monochromatic film-grain BitmapShader (zero extra bitmap RAM)
+        grainPaint.shader = GrainTexturePool.getShader()
         grainPaint.isFilterBitmap = false
     }
 
@@ -258,42 +258,51 @@ class VolumeHudView(context: Context) : View(context) {
             }
             canvas.drawRoundRect(glowRect, trackR + gPad, trackR + gPad, glowPaint)
 
-            // Luminous platinum-white vertical gradient (or refined crimson if muted)
-            fillPaint.shader = if (isMuted) {
-                LinearGradient(
-                    fillRect.left, trackBottom, fillRect.left, topY,
-                    0xFFB52B24.toInt(),
-                    0xFFFF453A.toInt(),
-                    Shader.TileMode.CLAMP
-                )
-            } else if (isDark) {
-                LinearGradient(
-                    fillRect.left, trackBottom, fillRect.left, topY,
-                    intArrayOf(0xFF8B94A4.toInt(), 0xFFD5DCE6.toInt(), 0xFFFFFFFF.toInt()),
-                    floatArrayOf(0f, 0.58f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            } else {
-                LinearGradient(
-                    fillRect.left, trackBottom, fillRect.left, topY,
-                    intArrayOf(0xFF475060.toInt(), 0xFF232934.toInt(), 0xFF0E1117.toInt()),
-                    floatArrayOf(0f, 0.6f, 1f),
-                    Shader.TileMode.CLAMP
-                )
+            // Luminous platinum-white vertical gradient (cached across track height/mute state)
+            if (cachedFillMuted != isMuted || fillPaint.shader == null) {
+                cachedFillMuted = isMuted
+                fillPaint.shader = if (isMuted) {
+                    LinearGradient(
+                        trackRect.left, trackBottom, trackRect.left, trackTop,
+                        0xFFB52B24.toInt(),
+                        0xFFFF453A.toInt(),
+                        Shader.TileMode.CLAMP
+                    )
+                } else if (isDark) {
+                    LinearGradient(
+                        trackRect.left, trackBottom, trackRect.left, trackTop,
+                        intArrayOf(0xFF8B94A4.toInt(), 0xFFD5DCE6.toInt(), 0xFFFFFFFF.toInt()),
+                        floatArrayOf(0f, 0.58f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                } else {
+                    LinearGradient(
+                        trackRect.left, trackBottom, trackRect.left, trackTop,
+                        intArrayOf(0xFF475060.toInt(), 0xFF232934.toInt(), 0xFF0E1117.toInt()),
+                        floatArrayOf(0f, 0.6f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                }
             }
             canvas.drawRoundRect(fillRect, trackR, trackR, fillPaint)
 
-            // Crisp luminous pearl halo at the active top tip
+            // Crisp luminous pearl halo at the active top tip (zero per-frame shader alloc via Matrix)
             if (isDark && !isMuted) {
                 val tipR = GlassTheme.dp(context, 10.5f)
-                tipGlowPaint.shader = RadialGradient(
-                    cx,
-                    topY + trackR,
-                    tipR,
-                    intArrayOf(0x52FFFFFF, 0x16DCE4F2, 0x00FFFFFF),
-                    floatArrayOf(0f, 0.45f, 1f),
-                    Shader.TileMode.CLAMP
-                )
+                var tipShader = cachedTipShader
+                if (tipShader == null || cachedTipRadius != tipR) {
+                    cachedTipRadius = tipR
+                    tipShader = RadialGradient(
+                        0f, 0f, tipR,
+                        intArrayOf(0x52FFFFFF, 0x16DCE4F2, 0x00FFFFFF),
+                        floatArrayOf(0f, 0.45f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                    cachedTipShader = tipShader
+                    tipGlowPaint.shader = tipShader
+                }
+                tipMatrix.setTranslate(cx, topY + trackR)
+                tipShader.setLocalMatrix(tipMatrix)
                 canvas.drawCircle(cx, topY + trackR, tipR, tipGlowPaint)
             }
         }
@@ -310,6 +319,7 @@ class VolumeHudView(context: Context) : View(context) {
     }
 
     private fun rebuildShaders() {
+        cachedFillMuted = null
         if (isDark) {
             // 4-stop smoked anthracite-titanium diagonal gradient (opaque base so native HUD never bleeds)
             bodyPaint.shader = LinearGradient(
@@ -433,22 +443,5 @@ class VolumeHudView(context: Context) : View(context) {
             arcRect.set(frontX - r3 * 0.38f, cy - r3, frontX + r3 * 1.20f, cy + r3)
             canvas.drawArc(arcRect, -45f, 90f, false, iconPaint)
         }
-    }
-
-    private fun createMonochromeGrainBitmap(size: Int): Bitmap {
-        val pixels = IntArray(size * size)
-        var seed = 0x5A17C93B.toInt()
-        for (i in pixels.indices) {
-            // Fast deterministic xorshift32 PRNG for fine organic analog film grain
-            seed = seed xor (seed shl 13)
-            seed = seed xor (seed ushr 17)
-            seed = seed xor (seed shl 5)
-            val v = seed and 0xFF
-            // Subtle monochromatic luminance variation (high-frequency fine grain)
-            val lum = if (v > 128) 255 else 0
-            val a = ((v * 23) ushr 8).coerceIn(4, 24)
-            pixels[i] = Color.argb(a, lum, lum, lum)
-        }
-        return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
     }
 }
