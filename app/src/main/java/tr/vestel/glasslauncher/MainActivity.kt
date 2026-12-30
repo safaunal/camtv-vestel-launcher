@@ -413,11 +413,12 @@ class MainActivity : Activity() {
                 return true
             }
             if (reorderingPkg != null && !isVolKey) {
+                val isRepeating = event.repeatCount > 0
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
                         val moved = stepReorder(-1)
                         if (moved) {
-                            soundEngine.playFocusTick(event.keyCode)
+                            soundEngine.playFocusTick(event.keyCode, isRepeating)
                         } else {
                             soundEngine.playEdgeBump()
                             currentFocus?.let { triggerEdgeElasticRebound(it, event.keyCode) }
@@ -427,7 +428,7 @@ class MainActivity : Activity() {
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         val moved = stepReorder(1)
                         if (moved) {
-                            soundEngine.playFocusTick(event.keyCode)
+                            soundEngine.playFocusTick(event.keyCode, isRepeating)
                         } else {
                             soundEngine.playEdgeBump()
                             currentFocus?.let { triggerEdgeElasticRebound(it, event.keyCode) }
@@ -443,7 +444,7 @@ class MainActivity : Activity() {
                         if (cols > 0) {
                             val moved = stepReorder(-cols)
                             if (moved) {
-                                soundEngine.playFocusTick(event.keyCode)
+                                soundEngine.playFocusTick(event.keyCode, isRepeating)
                             } else {
                                 soundEngine.playEdgeBump()
                                 currentFocus?.let { triggerEdgeElasticRebound(it, event.keyCode) }
@@ -460,7 +461,7 @@ class MainActivity : Activity() {
                         if (cols > 0) {
                             val moved = stepReorder(cols)
                             if (moved) {
-                                soundEngine.playFocusTick(event.keyCode)
+                                soundEngine.playFocusTick(event.keyCode, isRepeating)
                             } else {
                                 soundEngine.playEdgeBump()
                                 currentFocus?.let { triggerEdgeElasticRebound(it, event.keyCode) }
@@ -518,6 +519,7 @@ class MainActivity : Activity() {
             }
             if (isDpadDirection) {
                 lastDpadKeyCode = event.keyCode
+                val isRepeating = event.repeatCount > 0
                 val prevFocus = currentFocus
                 var handled = super.dispatchKeyEvent(event)
                 var newFocus = currentFocus
@@ -545,13 +547,13 @@ class MainActivity : Activity() {
 
                 if (prevFocus != null) {
                     if (handled && newFocus !== prevFocus && newFocus != null) {
-                        soundEngine.playFocusTick(event.keyCode)
+                        soundEngine.playFocusTick(event.keyCode, isRepeating)
                     } else if (prevFocus !is android.widget.EditText) {
                         soundEngine.playEdgeBump()
                         triggerEdgeElasticRebound(prevFocus, event.keyCode)
                     }
                 } else if (newFocus != null) {
-                    soundEngine.playFocusTick(event.keyCode)
+                    soundEngine.playFocusTick(event.keyCode, isRepeating)
                 }
                 return true
             }
@@ -569,8 +571,9 @@ class MainActivity : Activity() {
 
     /**
      * Apple tvOS / PS5 tactile boundary micro-rebound:
-     * When reaching a screen or shelf limit, physically tilts the focused view into the boundary
-     * by 3.2° and nudges 3.5dp, then recoils with mass-damped spring physics (135ms, zero GC allocation).
+     * When reaching a screen or shelf limit, physically compresses into the boundary
+     * with axial squish (0.965x) and directional tilt (3.8°), then recoils with
+     * mass-damped spring physics (95ms, zero GC allocation), preserving 35mm camera distance.
      */
     private fun triggerEdgeElasticRebound(view: View, keyCode: Int) {
         if (!view.isAttachedToWindow) return
@@ -579,51 +582,92 @@ class MainActivity : Activity() {
         lastReboundTime = now
 
         val density = view.resources.displayMetrics.density
-        view.cameraDistance = 8000f * density
-        val nudgePx = dpF(3.5f)
+        if (view.cameraDistance != 2200f * density) {
+            view.cameraDistance = 2200f * density
+        }
+        val nudgePx = dpF(3.8f)
+        val curX = view.translationX
+        val curY = view.translationY
+        val origScaleX = view.scaleX
+        val origScaleY = view.scaleY
+
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                view.animate().translationX(-nudgePx).rotationY(-3.2f).setDuration(45L)
+                view.animate().cancel()
+                view.animate()
+                    .translationX(curX - nudgePx)
+                    .rotationY(-3.8f)
+                    .scaleX(origScaleX * 0.965f)
+                    .setDuration(45L)
                     .setInterpolator(LinearInterpolator())
                     .withLayer()
                     .withEndAction {
-                        view.animate().translationX(0f).rotationY(0f).setDuration(90L)
-                            .setInterpolator(OvershootInterpolator(1.25f))
+                        view.animate()
+                            .translationX(curX)
+                            .rotationY(0f)
+                            .scaleX(origScaleX)
+                            .setDuration(95L)
+                            .setInterpolator(OvershootInterpolator(1.22f))
                             .withLayer()
                             .start()
                     }.start()
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                view.animate().translationX(nudgePx).rotationY(3.2f).setDuration(45L)
+                view.animate().cancel()
+                view.animate()
+                    .translationX(curX + nudgePx)
+                    .rotationY(3.8f)
+                    .scaleX(origScaleX * 0.965f)
+                    .setDuration(45L)
                     .setInterpolator(LinearInterpolator())
                     .withLayer()
                     .withEndAction {
-                        view.animate().translationX(0f).rotationY(0f).setDuration(90L)
-                            .setInterpolator(OvershootInterpolator(1.25f))
+                        view.animate()
+                            .translationX(curX)
+                            .rotationY(0f)
+                            .scaleX(origScaleX)
+                            .setDuration(95L)
+                            .setInterpolator(OvershootInterpolator(1.22f))
                             .withLayer()
                             .start()
                     }.start()
             }
             KeyEvent.KEYCODE_DPAD_UP -> {
-                val curY = view.translationY
-                view.animate().translationY(curY - nudgePx).rotationX(-2.6f).setDuration(45L)
+                view.animate().cancel()
+                view.animate()
+                    .translationY(curY - nudgePx)
+                    .rotationX(-3.0f)
+                    .scaleY(origScaleY * 0.965f)
+                    .setDuration(45L)
                     .setInterpolator(LinearInterpolator())
                     .withLayer()
                     .withEndAction {
-                        view.animate().translationY(curY).rotationX(0f).setDuration(90L)
-                            .setInterpolator(OvershootInterpolator(1.25f))
+                        view.animate()
+                            .translationY(curY)
+                            .rotationX(0f)
+                            .scaleY(origScaleY)
+                            .setDuration(95L)
+                            .setInterpolator(OvershootInterpolator(1.22f))
                             .withLayer()
                             .start()
                     }.start()
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                val curY = view.translationY
-                view.animate().translationY(curY + nudgePx).rotationX(2.6f).setDuration(45L)
+                view.animate().cancel()
+                view.animate()
+                    .translationY(curY + nudgePx)
+                    .rotationX(3.0f)
+                    .scaleY(origScaleY * 0.965f)
+                    .setDuration(45L)
                     .setInterpolator(LinearInterpolator())
                     .withLayer()
                     .withEndAction {
-                        view.animate().translationY(curY).rotationX(0f).setDuration(90L)
-                            .setInterpolator(OvershootInterpolator(1.25f))
+                        view.animate()
+                            .translationY(curY)
+                            .rotationX(0f)
+                            .scaleY(origScaleY)
+                            .setDuration(95L)
+                            .setInterpolator(OvershootInterpolator(1.22f))
                             .withLayer()
                             .start()
                     }.start()
@@ -754,6 +798,7 @@ class MainActivity : Activity() {
     }
 
     private fun enterReorderMode(key: String, kind: ReorderKind = ReorderKind.PINNED_APP) {
+        soundEngine.playLongPressLock()
         reorderingKind = kind
         reorderingPkg = key
         showReorderBanner(true)
@@ -2393,6 +2438,7 @@ class MainActivity : Activity() {
             }
         }
         card.setOnLongClickListener {
+            soundEngine.playLongPressLock()
             showWatchNextOptionsModal(item)
             true
         }
@@ -2823,6 +2869,7 @@ class MainActivity : Activity() {
             if (reorderingPkg != null) exitReorderMode() else launchAndRecordApp(app)
         }
         card.setOnLongClickListener {
+            soundEngine.playLongPressLock()
             showAppOptionsModal(app)
             true
         }
@@ -3251,6 +3298,7 @@ class MainActivity : Activity() {
             }
         }
         card.setOnLongClickListener {
+            soundEngine.playLongPressLock()
             showInputOptionsModal(input)
             true
         }
@@ -3578,6 +3626,7 @@ class MainActivity : Activity() {
             if (reorderingPkg != null) exitReorderMode() else launchAndRecordApp(app)
         }
         card.setOnLongClickListener {
+            soundEngine.playLongPressLock()
             showAppOptionsModal(app, fromGrid = true)
             true
         }
@@ -3872,7 +3921,7 @@ class MainActivity : Activity() {
     }
 
     private fun openModal(cardView: View, initialFocus: View?) {
-        soundEngine.playSelectClick()
+        soundEngine.playModalReveal()
         applyUrbanistRecursive(cardView)
         lastFocusedBeforeModal = currentFocus
         elasticFocusOverlay.hide()
@@ -3912,7 +3961,7 @@ class MainActivity : Activity() {
     }
 
     private fun openRightDrawerModal(drawerView: View, widthDp: Float, initialFocus: View?) {
-        soundEngine.playSelectClick()
+        soundEngine.playModalReveal()
         applyUrbanistRecursive(drawerView)
         lastFocusedBeforeModal = currentFocus
         elasticFocusOverlay.hide()
@@ -5730,6 +5779,7 @@ class MainActivity : Activity() {
         }
         card.setOnClickListener { showSeriesOptionsModal(series) }
         card.setOnLongClickListener {
+            soundEngine.playLongPressLock()
             showSeriesOptionsModal(series)
             true
         }
