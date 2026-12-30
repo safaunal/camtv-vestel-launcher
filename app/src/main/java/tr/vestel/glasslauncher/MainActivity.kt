@@ -28,6 +28,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.animation.LinearInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -89,8 +91,16 @@ class MainActivity : Activity() {
     // Top bar views
     private var wifiDotView: View? = null
     private val navTabViews = mutableMapOf<HomeTab, Pair<TextView, GradientDrawable>>()
+    private data class RailItemHolder(
+        val tab: HomeTab?,
+        val row: FrameLayout,
+        val pillar: View,
+        val sqBg: GradientDrawable,
+        val icon: QuickIconView
+    )
     private val railTabViews = mutableMapOf<HomeTab, Triple<FrameLayout, View, GradientDrawable>>()
     private val railIconViews = mutableMapOf<HomeTab, QuickIconView>()
+    private val railAllItems = mutableListOf<RailItemHolder>()
 
     // Editorial Stage views (BeoCinema v3.0 FOR_YOU tab)
     private var forYouScrollView: ScrollView? = null
@@ -108,7 +118,10 @@ class MainActivity : Activity() {
     private var tilesRow: LinearLayout? = null
     private var watchNextScrollView: HorizontalScrollView? = null
     private var watchNextRow: LinearLayout? = null
+    private var appsScrollView: ScrollView? = null
+    private var appsGridLayout: LinearLayout? = null
     private var watchNextItems: List<WatchNextItem> = emptyList()
+    private var lastDpadKeyCode: Int = 0
 
     // Urbanist + Editorial Serif font family (assets/fonts/Urbanist-*.ttf)
     private val fontLight: Typeface by lazy { loadFont("fonts/Urbanist-Light.ttf", "sans-serif-light") }
@@ -289,6 +302,12 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        VolumeAccessibilityService.isHomeInForeground = true
+        val pendingColor = VolumeAccessibilityService.consumePendingColorShortcut()
+        if (pendingColor != null) {
+            mainHandler.post { triggerColorKeyShortcut(pendingColor) }
+            return
+        }
         val prevDark = isDark
         val prevId = activePalette.id
         val prevOp = glassOpacity
@@ -307,6 +326,24 @@ class MainActivity : Activity() {
         MediaSessionTrackerService.onActivePlaybackChanged = {
             mainHandler.post { updateNowPlayingPill() }
         }
+        InstallResultReceiver.onPendingUserAction = { confirmIntent ->
+            try {
+                confirmIntent.flags = confirmIntent.flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
+                @Suppress("DEPRECATION")
+                startActivityForResult(confirmIntent, UpdateManager.REQ_INSTALL_APK)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        if (updateManager.isPendingInstall() && updateManager.canInstallPackages() && updateManager.hasPendingDownloadedApk()) {
+            updateManager.setPendingInstall(false)
+            mainHandler.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    updateManager.launchInstaller(this)
+                }
+            }, 350L)
+        }
         mainHandler.removeCallbacks(clockTick)
         mainHandler.post(clockTick)
         mainHandler.removeCallbacks(weatherRefreshTick)
@@ -316,7 +353,9 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        VolumeAccessibilityService.isHomeInForeground = false
         MediaSessionTrackerService.onActivePlaybackChanged = null
+        InstallResultReceiver.onPendingUserAction = null
         nowPlayingEq?.setState(false, GlassTheme.ACCENT_GREEN)
         ambientKenBurnsAnim?.cancel()
         backdropView.stopAmbientAnimation()
@@ -339,6 +378,11 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        val pendingColor = VolumeAccessibilityService.consumePendingColorShortcut()
+        if (pendingColor != null) {
+            mainHandler.post { triggerColorKeyShortcut(pendingColor) }
+            return
+        }
         if (ambientOverlay.visibility == View.VISIBLE) {
             exitAmbientMode()
         }
@@ -369,38 +413,59 @@ class MainActivity : Activity() {
                 return true
             }
             if (reorderingPkg != null && !isVolKey) {
+                val isRepeating = event.repeatCount > 0
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        soundEngine.playFocusTick()
-                        stepReorder(-1)
+                        val moved = stepReorder(-1)
+                        if (moved) {
+                            soundEngine.playFocusTick(event.keyCode, isRepeating)
+                        } else {
+                            soundEngine.playEdgeBump()
+                            currentFocus?.let { triggerEdgeElasticRebound(it, event.keyCode) }
+                        }
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        soundEngine.playFocusTick()
-                        stepReorder(1)
+                        val moved = stepReorder(1)
+                        if (moved) {
+                            soundEngine.playFocusTick(event.keyCode, isRepeating)
+                        } else {
+                            soundEngine.playEdgeBump()
+                            currentFocus?.let { triggerEdgeElasticRebound(it, event.keyCode) }
+                        }
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
                         val cols = when (reorderingKind) {
-                            ReorderKind.INPUT -> 2
+                            ReorderKind.INPUT -> 3
                             ReorderKind.GRID_APP -> 5
                             else -> 0
                         }
                         if (cols > 0) {
-                            soundEngine.playFocusTick()
-                            stepReorder(-cols)
+                            val moved = stepReorder(-cols)
+                            if (moved) {
+                                soundEngine.playFocusTick(event.keyCode, isRepeating)
+                            } else {
+                                soundEngine.playEdgeBump()
+                                currentFocus?.let { triggerEdgeElasticRebound(it, event.keyCode) }
+                            }
                         }
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         val cols = when (reorderingKind) {
-                            ReorderKind.INPUT -> 2
+                            ReorderKind.INPUT -> 3
                             ReorderKind.GRID_APP -> 5
                             else -> 0
                         }
                         if (cols > 0) {
-                            soundEngine.playFocusTick()
-                            stepReorder(cols)
+                            val moved = stepReorder(cols)
+                            if (moved) {
+                                soundEngine.playFocusTick(event.keyCode, isRepeating)
+                            } else {
+                                soundEngine.playEdgeBump()
+                                currentFocus?.let { triggerEdgeElasticRebound(it, event.keyCode) }
+                            }
                         }
                         return true
                     }
@@ -445,25 +510,176 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            when (event.keyCode) {
+            val isDpadDirection = when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_DPAD_RIGHT,
                 KeyEvent.KEYCODE_DPAD_UP,
-                KeyEvent.KEYCODE_DPAD_DOWN -> soundEngine.playFocusTick()
-                KeyEvent.KEYCODE_DPAD_CENTER,
-                KeyEvent.KEYCODE_ENTER -> if (event.repeatCount == 0) soundEngine.playSelectClick()
+                KeyEvent.KEYCODE_DPAD_DOWN -> true
+                else -> false
+            }
+            if (isDpadDirection) {
+                lastDpadKeyCode = event.keyCode
+                val isRepeating = event.repeatCount > 0
+                val prevFocus = currentFocus
+                var handled = super.dispatchKeyEvent(event)
+                var newFocus = currentFocus
+
+                // Fallback directional focus search if unhandled by focused view hierarchy
+                // (simulating ViewRootImpl focus navigation that is normally skipped when dispatchKeyEvent returns true)
+                if (prevFocus != null && (newFocus === prevFocus || !handled)) {
+                    val direction = when (event.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_UP -> View.FOCUS_UP
+                        KeyEvent.KEYCODE_DPAD_DOWN -> View.FOCUS_DOWN
+                        KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
+                        else -> 0
+                    }
+                    if (direction != 0) {
+                        val next = prevFocus.focusSearch(direction)
+                        if (next != null && next !== prevFocus && next.isFocusable) {
+                            if (next.requestFocus(direction)) {
+                                handled = true
+                                newFocus = currentFocus
+                            }
+                        }
+                    }
+                }
+
+                if (prevFocus != null) {
+                    if (handled && newFocus !== prevFocus && newFocus != null) {
+                        soundEngine.playFocusTick(event.keyCode, isRepeating)
+                    } else if (prevFocus !is android.widget.EditText) {
+                        soundEngine.playEdgeBump()
+                        triggerEdgeElasticRebound(prevFocus, event.keyCode)
+                    }
+                } else if (newFocus != null) {
+                    soundEngine.playFocusTick(event.keyCode, isRepeating)
+                }
+                return true
+            }
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
+                if (event.repeatCount == 0) {
+                    soundEngine.playSelectClick()
+                    currentFocus?.let { GlassTheme.animatePressCompression(it) }
+                }
             }
         }
         return super.dispatchKeyEvent(event)
     }
 
+    private var lastReboundTime: Long = 0L
+
+    /**
+     * Apple tvOS / PS5 tactile boundary micro-rebound:
+     * When reaching a screen or shelf limit, physically compresses into the boundary
+     * with axial squish (0.965x) and directional tilt (3.8°), then recoils with
+     * mass-damped spring physics (95ms, zero GC allocation), preserving 35mm camera distance.
+     */
+    private fun triggerEdgeElasticRebound(view: View, keyCode: Int) {
+        if (!view.isAttachedToWindow) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastReboundTime < 160L) return
+        lastReboundTime = now
+
+        val density = view.resources.displayMetrics.density
+        if (view.cameraDistance != 2200f * density) {
+            view.cameraDistance = 2200f * density
+        }
+        val nudgePx = dpF(3.8f)
+        val curY = view.translationY
+        val focusSettled = kotlin.math.abs(view.rotationY) < 0.5f && kotlin.math.abs(view.rotationX) < 0.5f
+        val origScaleX = view.scaleX
+        val origScaleY = view.scaleY
+
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                val anim = view.animate()
+                    .translationX(-nudgePx)
+                    .rotationY(-3.8f)
+                    .setDuration(45L)
+                    .setInterpolator(LinearInterpolator())
+                    .withLayer()
+                if (focusSettled) anim.scaleX(origScaleX * 0.965f)
+                anim.withEndAction {
+                    val back = view.animate()
+                        .translationX(0f)
+                        .rotationY(0f)
+                        .setDuration(95L)
+                        .setInterpolator(OvershootInterpolator(1.22f))
+                        .withLayer()
+                    if (focusSettled) back.scaleX(origScaleX)
+                    back.start()
+                }.start()
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val anim = view.animate()
+                    .translationX(nudgePx)
+                    .rotationY(3.8f)
+                    .setDuration(45L)
+                    .setInterpolator(LinearInterpolator())
+                    .withLayer()
+                if (focusSettled) anim.scaleX(origScaleX * 0.965f)
+                anim.withEndAction {
+                    val back = view.animate()
+                        .translationX(0f)
+                        .rotationY(0f)
+                        .setDuration(95L)
+                        .setInterpolator(OvershootInterpolator(1.22f))
+                        .withLayer()
+                    if (focusSettled) back.scaleX(origScaleX)
+                    back.start()
+                }.start()
+            }
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                val anim = view.animate()
+                    .translationY(curY - nudgePx)
+                    .rotationX(-3.0f)
+                    .setDuration(45L)
+                    .setInterpolator(LinearInterpolator())
+                    .withLayer()
+                if (focusSettled) anim.scaleY(origScaleY * 0.965f)
+                anim.withEndAction {
+                    val back = view.animate()
+                        .translationY(curY)
+                        .rotationX(0f)
+                        .setDuration(95L)
+                        .setInterpolator(OvershootInterpolator(1.22f))
+                        .withLayer()
+                    if (focusSettled) back.scaleY(origScaleY)
+                    back.start()
+                }.start()
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                val anim = view.animate()
+                    .translationY(curY + nudgePx)
+                    .rotationX(3.0f)
+                    .setDuration(45L)
+                    .setInterpolator(LinearInterpolator())
+                    .withLayer()
+                if (focusSettled) anim.scaleY(origScaleY * 0.965f)
+                anim.withEndAction {
+                    val back = view.animate()
+                        .translationY(curY)
+                        .rotationX(0f)
+                        .setDuration(95L)
+                        .setInterpolator(OvershootInterpolator(1.22f))
+                        .withLayer()
+                    if (focusSettled) back.scaleY(origScaleY)
+                    back.start()
+                }.start()
+            }
+        }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (reorderingPkg != null) {
+            soundEngine.playDismiss()
             exitReorderMode()
             return
         }
         if (ambientOverlay.visibility == View.VISIBLE) {
+            soundEngine.playDismiss()
             exitAmbientMode()
             return
         }
@@ -472,6 +688,7 @@ class MainActivity : Activity() {
             return
         }
         if (activeTab != HomeTab.FOR_YOU) {
+            soundEngine.playDismiss()
             switchTab(HomeTab.FOR_YOU, focusContent = true)
             return
         }
@@ -490,15 +707,25 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun getLayoutOffsetInRoot(view: View, root: View): Pair<Int, Int> {
+        var x = 0
+        var y = 0
+        var cur: View? = view
+        while (cur != null && cur !== root) {
+            x += cur.left
+            y += cur.top
+            cur = cur.parent as? View
+        }
+        return Pair(x, y)
+    }
+
     private fun captureCardPositions(root: View, prefix: String): Map<String, Pair<Int, Int>> {
         val cards = mutableListOf<View>()
         collectTaggedCards(root, prefix, cards)
         val map = HashMap<String, Pair<Int, Int>>(cards.size)
-        val loc = IntArray(2)
         for (c in cards) {
             val t = c.tag as? String ?: continue
-            c.getLocationInWindow(loc)
-            map[t] = Pair(loc[0], loc[1])
+            map[t] = getLayoutOffsetInRoot(c, root)
         }
         return map
     }
@@ -507,56 +734,67 @@ class MainActivity : Activity() {
         root: View,
         prefix: String,
         movingTag: String?,
-        before: Map<String, Pair<Int, Int>>
+        before: Map<String, Pair<Int, Int>>,
+        floatDp: Float = 10f,
+        movingScale: Float = 1.07f
     ) {
         if (before.isEmpty()) return
-        val vto = root.viewTreeObserver
-        vto.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                if (root.viewTreeObserver.isAlive) {
-                    root.viewTreeObserver.removeOnPreDrawListener(this)
-                }
+        val listener = object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                v: View,
+                left: Int, top: Int, right: Int, bottom: Int,
+                oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int
+            ) {
+                v.removeOnLayoutChangeListener(this)
                 val cards = mutableListOf<View>()
                 collectTaggedCards(root, prefix, cards)
-                val loc = IntArray(2)
                 val interp = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
-                val floatY = -dpF(12f)
+                val floatY = -dpF(floatDp)
                 for (c in cards) {
                     val t = c.tag as? String ?: continue
                     val prev = before[t] ?: continue
-                    c.getLocationInWindow(loc)
-                    val dx = (prev.first - loc[0]).toFloat()
-                    val dy = (prev.second - loc[1]).toFloat()
+                    val curr = getLayoutOffsetInRoot(c, root)
+                    val dx = (prev.first - curr.first).toFloat()
+                    val dy = (prev.second - curr.second).toFloat()
                     val isMoving = movingTag != null && t == movingTag
                     if (isMoving) {
-                        c.bringToFront()
+                        // Never call bringToFront() inside LinearLayout — it moves the view to the last child index!
+                        // Use elevation + translationZ to float above siblings without scrambling row order.
+                        c.elevation = dpF(20f)
+                        c.translationZ = dpF(14f)
+                        c.animate().cancel()
                         c.translationX = dx
                         c.translationY = dy + floatY
+                        c.scaleX = movingScale
+                        c.scaleY = movingScale
                         c.animate()
                             .translationX(0f)
                             .translationY(floatY)
-                            .scaleX(1.08f)
-                            .scaleY(1.08f)
-                            .setDuration(250L)
+                            .scaleX(movingScale)
+                            .scaleY(movingScale)
+                            .setDuration(240L)
                             .setInterpolator(interp)
                             .start()
                     } else if (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f) {
+                        c.animate().cancel()
                         c.translationX = dx
                         c.translationY = dy
                         c.animate()
                             .translationX(0f)
                             .translationY(0f)
-                            .setDuration(250L)
+                            .setDuration(240L)
                             .setInterpolator(interp)
                             .start()
                     }
                 }
-                return true
             }
-        })
+        }
+        root.addOnLayoutChangeListener(listener)
+        root.requestLayout()
     }
 
     private fun enterReorderMode(key: String, kind: ReorderKind = ReorderKind.PINNED_APP) {
+        soundEngine.playLongPressLock()
         reorderingKind = kind
         reorderingPkg = key
         showReorderBanner(true)
@@ -570,22 +808,24 @@ class MainActivity : Activity() {
                 focusViewByTag(tabContentHost, "input_$key")
             }
             ReorderKind.GRID_APP -> {
+                val savedScrollY = appsScrollView?.scrollY ?: 0
                 renderActiveTab(focusContent = false)
+                appsScrollView?.post { appsScrollView?.scrollTo(0, savedScrollY) }
                 focusViewByTag(tabContentHost, "grid_$key")
             }
         }
     }
 
-    private fun stepReorder(delta: Int) {
-        val key = reorderingPkg ?: return
+    private fun stepReorder(delta: Int): Boolean {
+        val key = reorderingPkg ?: return false
         val kind = reorderingKind ?: ReorderKind.PINNED_APP
-        when (kind) {
+        return when (kind) {
             ReorderKind.PINNED_APP -> {
                 val mutable = pinnedApps.toMutableList()
                 val idx = mutable.indexOfFirst { it.packageName == key }
-                if (idx < 0) return
+                if (idx < 0) return false
                 val targetIdx = (idx + delta).coerceIn(0, mutable.size - 1)
-                if (targetIdx == idx) return
+                if (targetIdx == idx) return false
                 val row = tilesRow
                 val before = if (row != null) captureCardPositions(row, "pin_") else emptyMap()
                 val item = mutable.removeAt(idx)
@@ -593,37 +833,47 @@ class MainActivity : Activity() {
                 pinnedApps = mutable
                 prefs.savePinnedPackages(mutable.map { it.packageName })
                 renderObsidianTiles()
-                if (row != null) animateReorderFlip(row, "pin_", "pin_$key", before)
+                if (row != null) animateReorderFlip(row, "pin_", "pin_$key", before, floatDp = 10f, movingScale = 1.07f)
                 focusTileByPackage(key)
+                true
             }
             ReorderKind.INPUT -> {
                 val mutable = tvInputs.toMutableList()
                 val idx = mutable.indexOfFirst { it.id == key }
-                if (idx < 0) return
+                if (idx < 0) return false
                 val targetIdx = (idx + delta).coerceIn(0, mutable.size - 1)
-                if (targetIdx == idx) return
-                val before = captureCardPositions(tabContentHost, "input_")
+                if (targetIdx == idx) return false
+                val oldContent = tabContentHost.getChildAt(0) ?: tabContentHost
+                val before = captureCardPositions(oldContent, "input_")
                 val item = mutable.removeAt(idx)
                 mutable.add(targetIdx, item)
                 tvInputs = mutable
                 prefs.saveInputOrder(mutable.map { it.id })
                 renderActiveTab(focusContent = false)
-                animateReorderFlip(tabContentHost, "input_", "input_$key", before)
+                val newContent = tabContentHost.getChildAt(0) ?: tabContentHost
+                animateReorderFlip(newContent, "input_", "input_$key", before, floatDp = 3f, movingScale = 1.04f)
                 focusViewByTag(tabContentHost, "input_$key")
+                true
             }
             ReorderKind.GRID_APP -> {
                 val all = getOrderedAllApps().toMutableList()
                 val idx = all.indexOfFirst { it.packageName == key }
-                if (idx < 0) return
+                if (idx < 0) return false
                 val targetIdx = (idx + delta).coerceIn(0, all.size - 1)
-                if (targetIdx == idx) return
-                val before = captureCardPositions(tabContentHost, "grid_")
+                if (targetIdx == idx) return false
+                val savedScrollY = appsScrollView?.scrollY ?: 0
+                val oldGrid: View = appsGridLayout ?: tabContentHost.getChildAt(0) ?: tabContentHost
+                val before = captureCardPositions(oldGrid, "grid_")
                 val item = all.removeAt(idx)
                 all.add(targetIdx, item)
                 prefs.saveAppGridOrder(all.map { it.packageName })
                 renderActiveTab(focusContent = false)
-                animateReorderFlip(tabContentHost, "grid_", "grid_$key", before)
+                val newGrid: View = appsGridLayout ?: tabContentHost.getChildAt(0) ?: tabContentHost
+                appsScrollView?.scrollTo(0, savedScrollY)
+                animateReorderFlip(newGrid, "grid_", "grid_$key", before, floatDp = 3f, movingScale = 1.04f)
                 focusViewByTag(tabContentHost, "grid_$key")
+                appsScrollView?.post { appsScrollView?.scrollTo(0, savedScrollY) }
+                true
             }
         }
     }
@@ -644,7 +894,9 @@ class MainActivity : Activity() {
                 focusViewByTag(tabContentHost, "input_$key")
             }
             ReorderKind.GRID_APP -> {
+                val savedScrollY = appsScrollView?.scrollY ?: 0
                 renderActiveTab(focusContent = false)
+                appsScrollView?.post { appsScrollView?.scrollTo(0, savedScrollY) }
                 focusViewByTag(tabContentHost, "grid_$key")
             }
         }
@@ -949,18 +1201,26 @@ class MainActivity : Activity() {
             clipToPadding = false
         }
 
+        val leftRail = buildLeftRail().apply {
+            elevation = dpF(20f)
+            translationZ = dpF(18f)
+        }
         rootRow.addView(
-            buildLeftRail(),
+            leftRail,
             LinearLayout.LayoutParams(
-                dp(66f),
+                dp(58f),
                 ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            ).apply {
+                leftMargin = dp(14f)
+                topMargin = dp(18f)
+                bottomMargin = dp(18f)
+            }
         )
 
         tabContentHost = FrameLayout(this).apply {
-            clipChildren = false
+            clipChildren = true
             clipToPadding = false
-            setPadding(dp(36f), dp(24f), dp(36f), dp(20f))
+            setPadding(dp(26f), dp(24f), dp(36f), dp(20f))
         }
         rootRow.addView(
             tabContentHost,
@@ -1325,64 +1585,35 @@ class MainActivity : Activity() {
         return tv
     }
 
-    /** BeoCinema v3.0 — R2 Left Architectural Rail (Animated Platinum Light Pillar + Machined Dark Glass Squircle + Floating Label). */
-    private fun animateRailPillar(pillar: View, active: Boolean) {
-        pillar.animate().cancel()
-        if (active) {
-            if (pillar.visibility != View.VISIBLE) {
-                pillar.visibility = View.VISIBLE
-                pillar.scaleY = 0.35f
-                pillar.alpha = 0f
-            }
-            pillar.animate()
-                .scaleY(1f)
-                .alpha(1f)
-                .setDuration(190L)
-                .setInterpolator(GlassTheme.drawerInterpolator)
-                .start()
-        } else if (pillar.visibility == View.VISIBLE) {
-            pillar.animate()
-                .scaleY(0.35f)
-                .alpha(0f)
-                .setDuration(140L)
-                .withEndAction {
-                    if (pillar.alpha < 0.05f) pillar.visibility = View.INVISIBLE
-                }
-                .start()
-        }
-    }
-
+    /** OHALOS v3.4 — L1 Floating Obsidian Pill Left Rail (Smoked-Glass Capsule + Inverted Ivory Focus Pill + Floating Label). */
     private fun buildLeftRail(): FrameLayout {
+        val capsuleBg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (isDark) {
+                intArrayOf(0xEB1B1E28.toInt(), 0xEE12141C.toInt(), 0xF20C0E14.toInt())
+            } else {
+                intArrayOf(0xF5FFFFFF.toInt(), 0xF0F1F5FB.toInt(), 0xECE7EEF8.toInt())
+            }
+        ).apply {
+            cornerRadius = dpF(29f)
+            setStroke(dp(1f), if (isDark) 0x26F4F1EA else 0x28101D2E)
+        }
+
         val railOuter = FrameLayout(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                if (isDark) intArrayOf(0xF5090A0E.toInt(), 0xE60C0E14.toInt())
-                else intArrayOf(0xF4ECF1F8.toInt(), 0xE8F3F6FB.toInt())
-            )
+            background = capsuleBg
             clipChildren = false
             clipToPadding = false
         }
 
-        // Feathered vertical hairline divider (fades gracefully at top & bottom edges)
-        railOuter.addView(
-            View(this).apply {
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    if (isDark) intArrayOf(0x00F4F1EA, 0x22F4F1EA, 0x22F4F1EA, 0x00F4F1EA)
-                    else intArrayOf(0x00101D2E, 0x24101D2E, 0x24101D2E, 0x00101D2E)
-                )
-            },
-            FrameLayout.LayoutParams(dp(1f), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
-        )
-
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, dp(22f), 0, dp(20f))
+            setPadding(0, dp(16f), 0, dp(16f))
         }
 
         railTabViews.clear()
         railIconViews.clear()
+        railAllItems.clear()
 
         fun makeRailItem(
             iconType: QuickIconView.IconType,
@@ -1395,94 +1626,76 @@ class MainActivity : Activity() {
                 isClickable = true
                 clipChildren = false
                 clipToPadding = false
+                descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     dp(46f)
-                ).apply { bottomMargin = dp(8f) }
+                ).apply { bottomMargin = dp(6f) }
             }
 
-            // R2 Left-edge platinum vertical light pillar (3.5dp x 26dp)
+            // Placeholder pillar (unused in L1 inverted-pill design, kept hidden for struct compatibility)
             val pillar = View(this).apply {
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    if (isDark) intArrayOf(0xCCDFDBD2.toInt(), 0xFFF4F1EA.toInt(), 0xCCDFDBD2.toInt())
-                    else intArrayOf(GlassTheme.ACCENT_AZURE, GlassTheme.ACCENT_AZURE)
-                ).apply {
-                    cornerRadii = floatArrayOf(0f, 0f, dpF(4f), dpF(4f), dpF(4f), dpF(4f), 0f, 0f)
-                }
-                visibility = View.INVISIBLE
-                alpha = 0f
-                scaleY = 0.35f
+                visibility = View.GONE
+                isFocusable = false
             }
-            row.addView(
-                pillar,
-                FrameLayout.LayoutParams(dp(3.5f), dp(26f), Gravity.START or Gravity.CENTER_VERTICAL)
-            )
+            row.addView(pillar, FrameLayout.LayoutParams(1, 1))
 
-            // Centered machined dark-glass squircle behind icon
+            // Centered pill behind icon (solid warm-ivory when focused, frosted glass when active tab)
             val sqBg = GradientDrawable().apply {
-                cornerRadius = dpF(11f)
+                cornerRadius = dpF(15f)
                 setColor(Color.TRANSPARENT)
             }
             val sq = FrameLayout(this).apply {
                 background = sqBg
+                isFocusable = false
             }
             val ic = QuickIconView(this, iconType).apply {
-                setIconColor(if (isDark) 0x58F4F1EA else 0x70101D2E)
+                setIconColor(if (isDark) 0x66F4F1EA else 0x78101D2E)
+                isFocusable = false
             }
             sq.addView(ic, FrameLayout.LayoutParams(dp(19f), dp(19f), Gravity.CENTER))
-            row.addView(sq, FrameLayout.LayoutParams(dp(40f), dp(38f), Gravity.CENTER))
+            row.addView(sq, FrameLayout.LayoutParams(dp(42f), dp(40f), Gravity.CENTER))
 
+            railAllItems.add(RailItemHolder(tab, row, pillar, sqBg, ic))
             if (tab != null) {
                 railTabViews[tab] = Triple(row, pillar, sqBg)
                 railIconViews[tab] = ic
             }
 
             row.setOnFocusChangeListener { v, hasFocus ->
-                val isSel = tab != null && tab == activeTab
                 if (hasFocus) {
                     elasticFocusOverlay.hide()
-                    animateRailPillar(pillar, true)
-                    sqBg.setColor(if (isDark) 0x38F4F1EA else 0x260A84FF)
-                    sqBg.setStroke(dp(1.2f), if (isDark) 0x6EF4F1EA else 0x660A84FF)
-                    ic.setIconColor(if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
-                    sq.animate().scaleX(1.07f).scaleY(1.07f).setDuration(175L)
+                    v.animate().scaleX(1.07f).scaleY(1.07f).setDuration(155L)
                         .setInterpolator(GlassTheme.drawerInterpolator).start()
+                    updateNavTabVisuals()
                     showRailTooltip(v, tooltip)
                 } else {
-                    animateRailPillar(pillar, isSel)
-                    sqBg.setColor(if (isSel) (if (isDark) 0x24F4F1EA else 0x180A84FF) else Color.TRANSPARENT)
-                    sqBg.setStroke(dp(1f), if (isSel) (if (isDark) 0x2CF4F1EA else 0x220A84FF) else Color.TRANSPARENT)
-                    ic.setIconColor(
-                        if (isSel) bonePrimary()
-                        else (if (isDark) 0x58F4F1EA else 0x70101D2E)
-                    )
-                    sq.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
                     hideTopBarTooltip(tooltip)
+                    mainHandler.post { updateNavTabVisuals() }
                 }
             }
 
-            row.setOnKeyListener { _, keyCode, event ->
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return@setOnKeyListener true
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                        val target = if (activeTab == HomeTab.FOR_YOU) firstTileView else firstTabContentView
-                        target?.requestFocus()
-                        return@setOnKeyListener true
-                    }
-                }
-                false
-            }
             row.setOnClickListener { onClick() }
             return row
         }
 
         // Top flexible spacer so 4 core tabs sit gracefully centered vertically
-        col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        col.addView(View(this).apply {
+            isFocusable = false
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(1, 0, 1f))
 
+        // 1. Senin İçin (Home)
         col.addView(makeRailItem(QuickIconView.IconType.HOME, "Senin İçin", HomeTab.FOR_YOU) {
             switchTab(HomeTab.FOR_YOU, focusContent = true)
         })
+        // 2. Girişler (directly under Home)
+        col.addView(makeRailItem(QuickIconView.IconType.HDMI, "Girişler", HomeTab.INPUTS) {
+            switchTab(HomeTab.INPUTS, focusContent = true)
+        })
+        // 3. Dizilerim (with unwatched update badge dot)
         val seriesRow = makeRailItem(QuickIconView.IconType.SERIES, "Dizilerim", HomeTab.SERIES) {
             switchTab(HomeTab.SERIES, focusContent = true)
         }
@@ -1492,25 +1705,28 @@ class MainActivity : Activity() {
                 setColor(0xFFF4F1EA.toInt())
             }
             visibility = if (trackedSeries.any { it.hasUnwatchedUpdate }) View.VISIBLE else View.GONE
+            isFocusable = false
         }
         seriesBadgeDot = dot
         seriesRow.addView(
             dot,
             FrameLayout.LayoutParams(dp(5.5f), dp(5.5f), Gravity.TOP or Gravity.END).apply {
-                topMargin = dp(8f)
-                rightMargin = dp(13f)
+                topMargin = dp(7f)
+                rightMargin = dp(10f)
             }
         )
         col.addView(seriesRow)
-        col.addView(makeRailItem(QuickIconView.IconType.HDMI, "Girişler", HomeTab.INPUTS) {
-            switchTab(HomeTab.INPUTS, focusContent = true)
-        })
+        // 4. Uygulamalar
         col.addView(makeRailItem(QuickIconView.IconType.GRID, "Uygulamalar", HomeTab.APPS) {
             switchTab(HomeTab.APPS, focusContent = true)
         })
 
         // Bottom flexible spacer separating utilities
-        col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        col.addView(View(this).apply {
+            isFocusable = false
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(1, 0, 1f))
 
         col.addView(makeRailItem(QuickIconView.IconType.MIC, "Sesli Arama") {
             launchVoiceSearch()
@@ -1518,6 +1734,71 @@ class MainActivity : Activity() {
         col.addView(makeRailItem(QuickIconView.IconType.SETTINGS, "Kontrol Merkezi") {
             showSettingsModal()
         })
+
+        // Deterministic D-pad Navigation for Left Rail:
+        // Guaranteed seamless vertical navigation between:
+        // Home (0) <-> Inputs (1) <-> Series (2) <-> Apps (3) <-> Mic (4) <-> Settings (5)
+        railAllItems.forEach { item ->
+            item.row.id = View.generateViewId()
+        }
+        railAllItems.forEachIndexed { idx, item ->
+            val prevItem = railAllItems.getOrNull(idx - 1)
+            val nextItem = railAllItems.getOrNull(idx + 1)
+
+            if (prevItem != null) {
+                item.row.nextFocusUpId = prevItem.row.id
+            }
+            if (nextItem != null) {
+                item.row.nextFocusDownId = nextItem.row.id
+            }
+            item.row.nextFocusLeftId = item.row.id
+
+            item.row.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            if (nextItem != null) {
+                                nextItem.row.requestFocus()
+                            }
+                            return@setOnKeyListener true
+                        }
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            if (prevItem != null) {
+                                prevItem.row.requestFocus()
+                            }
+                            return@setOnKeyListener true
+                        }
+                        KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            return@setOnKeyListener true
+                        }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (item.tab != null) {
+                                if (activeTab != item.tab) {
+                                    switchTab(item.tab, focusContent = true)
+                                } else {
+                                    val target = if (activeTab == HomeTab.FOR_YOU) firstTileView else firstTabContentView
+                                    (target ?: firstTileView ?: firstTabContentView)?.requestFocus()
+                                }
+                            } else {
+                                val target = if (activeTab == HomeTab.FOR_YOU) firstTileView else firstTabContentView
+                                (target ?: firstTileView ?: firstTabContentView)?.requestFocus()
+                            }
+                            return@setOnKeyListener true
+                        }
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER -> {
+                            item.row.performClick()
+                            return@setOnKeyListener true
+                        }
+                    }
+                } else if (event.action == KeyEvent.ACTION_UP) {
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                        return@setOnKeyListener true
+                    }
+                }
+                false
+            }
+        }
 
         railOuter.addView(
             col,
@@ -1531,18 +1812,35 @@ class MainActivity : Activity() {
     }
 
     private fun updateNavTabVisuals() {
-        railTabViews.forEach { (tab, triple) ->
-            val (row, pillar, sqBg) = triple
-            val ic = railIconViews[tab]
-            val selected = tab == activeTab
-            if (!row.hasFocus()) {
-                animateRailPillar(pillar, selected)
-                sqBg.setColor(if (selected) (if (isDark) 0x24F4F1EA else 0x180A84FF) else Color.TRANSPARENT)
-                sqBg.setStroke(dp(1f), if (selected) (if (isDark) 0x2CF4F1EA else 0x220A84FF) else Color.TRANSPARENT)
-                ic?.setIconColor(
-                    if (selected) bonePrimary()
-                    else (if (isDark) 0x58F4F1EA else 0x70101D2E)
-                )
+        val anyRailFocused = railAllItems.any { it.row.hasFocus() }
+        for (item in railAllItems) {
+            val focused = item.row.hasFocus()
+            val isSelected = item.tab != null && item.tab == activeTab
+            item.pillar.visibility = View.GONE
+            when {
+                focused -> {
+                    // L1 Inverted Warm-Ivory Pill — unmistakable focus from 3 meters away
+                    item.sqBg.setColor(if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                    item.sqBg.setStroke(dp(1f), Color.TRANSPARENT)
+                    item.icon.setIconColor(if (isDark) 0xFF101218.toInt() else Color.WHITE)
+                }
+                !anyRailFocused && isSelected -> {
+                    // Active tab marker while browsing cards: frosted ivory glass pill + crisp rim
+                    item.sqBg.setColor(if (isDark) 0x26F4F1EA else 0x200A84FF)
+                    item.sqBg.setStroke(dp(1.2f), if (isDark) 0x52F4F1EA else 0x440A84FF)
+                    item.icon.setIconColor(if (isDark) 0xFFF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
+                }
+                anyRailFocused && isSelected -> {
+                    // While browsing other rail items, keep subtle marker so focused pill dominates
+                    item.sqBg.setColor(if (isDark) 0x16F4F1EA else 0x120A84FF)
+                    item.sqBg.setStroke(dp(1f), Color.TRANSPARENT)
+                    item.icon.setIconColor(if (isDark) 0x99F4F1EA.toInt() else 0x99101D2E.toInt())
+                }
+                else -> {
+                    item.sqBg.setColor(Color.TRANSPARENT)
+                    item.sqBg.setStroke(dp(1f), Color.TRANSPARENT)
+                    item.icon.setIconColor(if (isDark) 0x62F4F1EA else 0x74101D2E)
+                }
             }
         }
     }
@@ -1655,6 +1953,7 @@ class MainActivity : Activity() {
             return
         }
         activeTab = tab
+        soundEngine.playTabSwitch()
         updateNavTabVisuals()
         renderActiveTab(focusContent)
     }
@@ -1683,8 +1982,11 @@ class MainActivity : Activity() {
             HomeTab.APPS -> buildAppsTab()
         }
         applyUrbanistRecursive(contentView)
-        contentView.alpha = 0f
-        contentView.translationX = dpF(10f)
+        val skipFade = reorderingPkg != null
+        if (!skipFade) {
+            contentView.alpha = 0f
+            contentView.translationX = dpF(10f)
+        }
         tabContentHost.addView(
             contentView,
             FrameLayout.LayoutParams(
@@ -1692,13 +1994,15 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
-        contentView.animate()
-            .alpha(1f)
-            .translationX(0f)
-            .setDuration(210L)
-            .setInterpolator(GlassTheme.drawerInterpolator)
-            .withLayer()
-            .start()
+        if (!skipFade) {
+            contentView.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(210L)
+                .setInterpolator(GlassTheme.drawerInterpolator)
+                .withLayer()
+                .start()
+        }
         updateClockAndStatus()
         applyWeatherToUi(currentWeather)
         updateCinemaCaptionUi()
@@ -1864,7 +2168,7 @@ class MainActivity : Activity() {
             setTextColor(boneTertiary())
             typeface = fontSemiBold
             letterSpacing = 0.16f
-            if (isDark) setShadowLayer(dpF(4f), 0f, dpF(1f), shadowCol)
+            if (isDark) setShadowLayer(dpF(8f), 0f, dpF(2f), 0xB0000000.toInt())
         }
         heroBlock.addView(heroKickerText)
 
@@ -1877,7 +2181,7 @@ class MainActivity : Activity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(4f), 0, 0)
-            if (isDark) setShadowLayer(dpF(10f), 0f, dpF(3f), 0xA8000000.toInt())
+            if (isDark) setShadowLayer(dpF(16f), 0f, dpF(4f), 0xCC000000.toInt())
         }
         heroBlock.addView(heroTitleText)
 
@@ -1889,7 +2193,7 @@ class MainActivity : Activity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(5f), 0, 0)
-            if (isDark) setShadowLayer(dpF(5f), 0f, dpF(1.5f), shadowCol)
+            if (isDark) setShadowLayer(dpF(10f), 0f, dpF(2f), 0xB8000000.toInt())
         }
         heroBlock.addView(heroSubText)
         val heroDetailHint = TextView(this).apply {
@@ -1945,7 +2249,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(2f), dp(10f), dp(24f), dp(42f))
+            setPadding(dp(14f), dp(22f), dp(28f), dp(36f))
         }
         tilesRow = tRow
         tilesScroll.addView(tRow)
@@ -1957,7 +2261,7 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
             setTextColor(bonePrimary())
             typeface = fontSerif
-            setPadding(dp(2f), dp(12f), dp(4f), dp(12f))
+            setPadding(dp(2f), dp(12f), dp(4f), dp(2f))
         }, matchWrap())
 
         val wnScroll = makeHorizontalStrip()
@@ -1967,7 +2271,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(2f), dp(6f), dp(24f), dp(18f))
+            setPadding(dp(14f), dp(18f), dp(28f), dp(24f))
         }
         watchNextRow = wnRow
         wnScroll.addView(wnRow)
@@ -1994,9 +2298,10 @@ class MainActivity : Activity() {
     }
 
     private fun buildWatchNextCard(item: WatchNextItem, index: Int, allApps: List<AppItem>): View {
+        val cardRadius = dpF(18f)
         val glass = makeGlass(
-            cornerRadiusPx = dpF(18f),
-            shadowPadPx = dpF(4f),
+            cornerRadiusPx = cardRadius,
+            shadowPadPx = 0f,
             accentColor = item.accentColor,
             strongGlass = true,
             cornerWash = true,
@@ -2004,6 +2309,8 @@ class MainActivity : Activity() {
         )
         val card = FrameLayout(this).apply {
             background = glass
+            outlineProvider = roundedOutline(cardRadius)
+            clipToOutline = true
             isFocusable = true
             isClickable = true
             clipChildren = true
@@ -2015,7 +2322,7 @@ class MainActivity : Activity() {
         // Optional 16:9 Watch Next / MediaSession poster artwork (async loaded) + dark cinema scrim
         if (!item.posterUri.isNullOrBlank()) {
             val posterWrap = FrameLayout(this).apply {
-                outlineProvider = roundedOutline(dpF(15f))
+                outlineProvider = roundedOutline(cardRadius)
                 clipToOutline = true
             }
             val posterImg = ImageView(this).apply {
@@ -2034,11 +2341,10 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             ))
-            val m = dp(4f)
             card.addView(posterWrap, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
-            ).apply { setMargins(m, m, m, m) })
+            ))
 
             ioExecutor.execute {
                 val bmp = watchNextRepo.loadPosterBlocking(item.posterUri)
@@ -2153,7 +2459,7 @@ class MainActivity : Activity() {
 
         val cardSurface = BeoCardSurfaceView(
             context = this,
-            cornerRadiusPx = dpF(16f),
+            cornerRadiusPx = dpF(18f),
             accentColor = item.accentColor,
             isDark = isDark,
             drawGrain = false,
@@ -2162,24 +2468,27 @@ class MainActivity : Activity() {
         card.addView(cardSurface, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
-        ).apply {
-            val m = dp(4f)
-            setMargins(m, m, m, m)
-        })
+        ))
 
-        val glintView = SpecularGlintView(this, dpF(16f))
+        val kineticLight = addKineticLightOverlay(card, dpF(18f), item.accentColor)
+        val glintView = SpecularGlintView(this, dpF(18f))
         card.addView(glintView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
-        ).apply {
-            val m = dp(4f)
-            setMargins(m, m, m, m)
-        })
+        ))
 
         card.setOnFocusChangeListener { v, hasFocus ->
-            glass.setFocusedState(hasFocus)
+            glass.setFocusedState(false)
             cardSurface.setCardFocused(hasFocus)
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.055f, liftDp = 4f)
+            kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
+            v.elevation = dpF(if (hasFocus) 22f else 2f)
+            GlassTheme.animateFocus(
+                v, hasFocus,
+                scaleUp = 1.10f,
+                liftDp = 8f,
+                keyCode = lastDpadKeyCode,
+                parallaxChild = inner
+            )
             if (hasFocus) {
                 elasticFocusOverlay.hide()
                 glintView.triggerGlint()
@@ -2202,6 +2511,7 @@ class MainActivity : Activity() {
             }
         }
         card.setOnLongClickListener {
+            soundEngine.playLongPressLock()
             showWatchNextOptionsModal(item)
             true
         }
@@ -2261,6 +2571,95 @@ class MainActivity : Activity() {
             isPlaying = isPlaying,
             color = if (isPlaying) GlassTheme.ACCENT_GREEN else GlassTheme.inkSecondary(isDark)
         )
+    }
+
+    /** OHALOS v3.5.0 — Apple Liquid Glass studio light overlay: vivid brand bloom + sapphire overhead specular + luminous prismatic glass rim. */
+    private fun addKineticLightOverlay(card: FrameLayout, radiusPx: Float, accentColor: Int): View {
+        val overlay = object : View(this@MainActivity) {
+            private val bloomPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            private val sheenPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            private val rimPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = dpF(2.2f)
+            }
+            private val filamentPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            private val rectF = android.graphics.RectF()
+            private val rimRectF = android.graphics.RectF()
+            private var lastW = 0f
+            private var lastH = 0f
+
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                val w = width.toFloat()
+                val h = height.toFloat()
+                if (w <= 0f || h <= 0f) return
+                rectF.set(0f, 0f, w, h)
+                val halfStroke = rimPaint.strokeWidth * 0.5f
+                rimRectF.set(halfStroke, halfStroke, w - halfStroke, h - halfStroke)
+                if (w != lastW || h != lastH) {
+                    lastW = w
+                    lastH = h
+                    // Vivid radial brand atmospheric bloom inside the glass
+                    bloomPaint.shader = android.graphics.RadialGradient(
+                        w * 0.78f, h * 0.20f, kotlin.math.max(w, h) * 0.96f,
+                        GlassTheme.withAlpha(accentColor, if (isDark) 0.52f else 0.30f),
+                        0x00000000,
+                        android.graphics.Shader.TileMode.CLAMP
+                    )
+                    // Polished sapphire glass overhead studio reflection
+                    sheenPaint.shader = android.graphics.LinearGradient(
+                        0f, 0f, 0f, h * 0.70f,
+                        intArrayOf(
+                            if (isDark) 0x48FFFFFF else 0x52FFFFFF,
+                            if (isDark) 0x16FFFFFF else 0x1CFFFFFF,
+                            0x00000000
+                        ),
+                        floatArrayOf(0f, 0.36f, 1f),
+                        android.graphics.Shader.TileMode.CLAMP
+                    )
+                    // Prismatic Liquid Glass rim: bright ivory top-left -> soft platinum -> brand accent bottom-right
+                    rimPaint.shader = android.graphics.LinearGradient(
+                        0f, 0f, w, h,
+                        intArrayOf(
+                            if (isDark) 0xF5FFFFFF.toInt() else 0xFFFFFFFF.toInt(),
+                            if (isDark) 0x80F4F1EA.toInt() else 0xAAFFFFFF.toInt(),
+                            GlassTheme.withAlpha(accentColor, if (isDark) 0.92f else 0.78f)
+                        ),
+                        floatArrayOf(0f, 0.45f, 1f),
+                        android.graphics.Shader.TileMode.CLAMP
+                    )
+                    // Top-edge luminous specular filament
+                    val inset = dpF(18f).coerceAtMost(w * 0.20f)
+                    filamentPaint.shader = android.graphics.LinearGradient(
+                        inset, 0f, w - inset, 0f,
+                        intArrayOf(
+                            0x00FFFFFF,
+                            0xF5FFFFFF.toInt(),
+                            0x00FFFFFF
+                        ),
+                        floatArrayOf(0f, 0.5f, 1f),
+                        android.graphics.Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawRoundRect(rectF, radiusPx, radiusPx, bloomPaint)
+                canvas.drawRoundRect(rectF, radiusPx, radiusPx, sheenPaint)
+                val rimR = (radiusPx - halfStroke).coerceAtLeast(1f)
+                canvas.drawRoundRect(rimRectF, rimR, rimR, rimPaint)
+                val inset = dpF(18f).coerceAtMost(w * 0.20f)
+                canvas.drawRect(inset, 0f, w - inset, dpF(2.5f), filamentPaint)
+            }
+        }.apply {
+            alpha = 0f
+            isClickable = false
+            isFocusable = false
+        }
+        card.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        return overlay
     }
 
     /** BeoCinema v3.0 Depth-of-Field — unfocused sibling cards dim to 50% so focused card commands the stage. */
@@ -2387,14 +2786,16 @@ class MainActivity : Activity() {
 
     private fun buildObsidianAppTile(app: AppItem, index: Int): View {
         val minimalMode = prefs.getCardStyleMode() == CardStyleMode.MINIMAL_ANTHRACITE
-        val radius = dpF(13f)
+        val radius = dpF(16f)
         val isReorderActive = reorderingKind == ReorderKind.PINNED_APP && reorderingPkg != null
         val isMovingThis = isReorderActive && reorderingPkg == app.packageName
         val totalPins = pinnedApps.size
 
+        val tileW = dp(164f)
+
         val glass = makeGlass(
             cornerRadiusPx = radius,
-            shadowPadPx = dpF(4f),
+            shadowPadPx = 0f,
             accentColor = app.accentColor,
             strongGlass = true,
             cornerWash = !minimalMode,
@@ -2404,32 +2805,34 @@ class MainActivity : Activity() {
         val minimalBg = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             if (isDark) {
-                intArrayOf(0xEB222631.toInt(), 0xEE141720.toInt(), 0xF50C0E15.toInt())
+                intArrayOf(0xAA242A3A.toInt(), 0xBE131722.toInt(), 0xCC0A0D14.toInt())
             } else {
-                intArrayOf(0xF0FFFFFF.toInt(), 0xEAEFF3FA.toInt(), 0xE6E4ECF6.toInt())
+                intArrayOf(0xCCFFFFFF.toInt(), 0xC4EFF3FA.toInt(), 0xBCE2EAF6.toInt())
             }
         ).apply {
             cornerRadius = radius
             setStroke(
-                dp(if (isMovingThis) 1.9f else 1f),
-                if (isMovingThis) 0xFFF4F1EA.toInt() else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
+                dp(if (isMovingThis) 1.8f else 1.2f),
+                if (isMovingThis) 0xD8F4F1EA.toInt() else (if (isDark) 0x32FFFFFF else 0x38101D2E)
             )
         }
 
         val card = FrameLayout(this).apply {
             tag = "pin_${app.packageName}"
             background = if (minimalMode || isMovingThis) minimalBg else glass
+            outlineProvider = roundedOutline(radius)
+            clipToOutline = true
             isFocusable = true
             isClickable = true
             isLongClickable = true
             clipChildren = true
-            layoutParams = LinearLayout.LayoutParams(dp(172f), dp(110f)).apply {
+            layoutParams = LinearLayout.LayoutParams(tileW, dp(104f)).apply {
                 rightMargin = dp(14f)
             }
             if (isMovingThis) {
-                translationY = -dpF(12f)
-                scaleX = 1.08f
-                scaleY = 1.08f
+                translationY = -dpF(10f)
+                scaleX = 1.07f
+                scaleY = 1.07f
                 elevation = dpF(20f)
                 translationZ = dpF(14f)
                 alpha = 1f
@@ -2437,6 +2840,9 @@ class MainActivity : Activity() {
                 scaleX = 0.96f
                 scaleY = 0.96f
                 alpha = 0.58f
+            } else {
+                scaleX = 0.96f
+                scaleY = 0.96f
             }
         }
 
@@ -2454,51 +2860,53 @@ class MainActivity : Activity() {
             ))
         }
 
+        val kineticLight = addKineticLightOverlay(card, radius, app.accentColor)
+
         val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = if (minimalMode) Gravity.CENTER else Gravity.TOP
-            setPadding(dp(16f), dp(14f), dp(16f), dp(13f))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16f), 0, dp(14f), 0)
         }
 
         val iconImg = ImageView(this).apply {
             if (app.icon != null) setImageDrawable(app.icon)
             else if (app.banner != null) setImageDrawable(app.banner)
             scaleType = ImageView.ScaleType.CENTER_CROP
-            outlineProvider = roundedOutline(dpF(if (minimalMode) 11f else 10f))
+            outlineProvider = roundedOutline(dpF(12f))
             clipToOutline = true
         }
-        val iconSize = if (minimalMode) dp(42f) else dp(36f)
-        content.addView(iconImg, LinearLayout.LayoutParams(iconSize, iconSize).apply {
-            if (minimalMode) bottomMargin = dp(8f)
-        })
+        val iconSize = dp(46f)
+        content.addView(iconImg, LinearLayout.LayoutParams(iconSize, iconSize))
 
-        if (!minimalMode) {
-            content.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            alpha = 1f
+            translationX = 0f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = dp(12f)
+            }
         }
-
-        content.addView(TextView(this).apply {
+        textCol.addView(TextView(this).apply {
             text = app.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (minimalMode) 13f else 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTextColor(bonePrimary())
             typeface = fontSemiBold
             includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            if (minimalMode) gravity = Gravity.CENTER_HORIZONTAL
         })
-
-        if (!minimalMode) {
-            content.addView(TextView(this).apply {
-                text = shortTagForApp(app)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                setTextColor(boneTertiary())
-                typeface = fontRegular
-                includeFontPadding = false
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(0, dp(3f), 0, 0)
-            })
-        }
+        textCol.addView(TextView(this).apply {
+            text = shortTagForApp(app)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(boneTertiary())
+            typeface = fontRegular
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(3f), 0, 0)
+        })
+        content.addView(textCol)
 
         card.addView(content, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2518,16 +2926,22 @@ class MainActivity : Activity() {
         card.setOnFocusChangeListener { v, hasFocus ->
             if (isReorderActive) return@setOnFocusChangeListener
             cardSurface?.setCardFocused(hasFocus)
-            if (minimalMode) {
-                minimalBg.setStroke(
-                    dp(if (hasFocus) 1.5f else 1f),
-                    if (hasFocus) (if (isDark) 0x9AF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
-                    else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
-                )
-            } else {
-                glass.setFocusedState(hasFocus)
-            }
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.07f, liftDp = 4.5f)
+            glass.setFocusedState(false)
+
+            kineticLight.animate().cancel()
+            kineticLight.animate()
+                .alpha(if (hasFocus) 1f else 0f)
+                .setDuration(180L)
+                .start()
+
+            v.elevation = dpF(if (hasFocus) 24f else 2f)
+            GlassTheme.animateFocus(
+                v, hasFocus,
+                scaleUp = 1.12f,
+                liftDp = 9f,
+                keyCode = lastDpadKeyCode,
+                parallaxChild = content
+            )
             if (hasFocus) {
                 elasticFocusOverlay.hide()
                 if (index == 0) {
@@ -2551,6 +2965,7 @@ class MainActivity : Activity() {
             if (reorderingPkg != null) exitReorderMode() else launchAndRecordApp(app)
         }
         card.setOnLongClickListener {
+            soundEngine.playLongPressLock()
             showAppOptionsModal(app)
             true
         }
@@ -2805,9 +3220,10 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
+            setPadding(dp(12f), dp(8f), dp(12f), dp(20f))
         }
 
-        val cols = 2
+        val cols = 3
         tvInputs.chunked(cols).forEach { chunk ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -2815,7 +3231,7 @@ class MainActivity : Activity() {
                 clipToPadding = false
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    dp(130f)
+                    dp(92f)
                 ).apply { bottomMargin = dp(14f) }
             }
             chunk.forEachIndexed { colIdx, input ->
@@ -2857,8 +3273,8 @@ class MainActivity : Activity() {
         ).apply {
             cornerRadius = radius
             setStroke(
-                dp(if (isMovingThis) 1.9f else 1f),
-                if (isMovingThis) 0xFFF4F1EA.toInt() else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
+                dp(if (isMovingThis) 1.6f else 1f),
+                if (isMovingThis) 0xB8F4F1EA.toInt() else (if (isDark) 0x18F4F1EA else 0x24101D2E)
             )
         }
 
@@ -2870,7 +3286,7 @@ class MainActivity : Activity() {
             isLongClickable = true
             clipChildren = true
             layoutParams = if (wide) {
-                LinearLayout.LayoutParams(dp(216f), dp(96f)).apply { rightMargin = dp(12f) }
+                LinearLayout.LayoutParams(dp(208f), dp(86f)).apply { rightMargin = dp(12f) }
             } else {
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                     leftMargin = dp(7f)
@@ -2878,16 +3294,14 @@ class MainActivity : Activity() {
                 }
             }
             if (isMovingThis) {
-                translationY = -dpF(12f)
-                scaleX = 1.07f
-                scaleY = 1.07f
-                elevation = dpF(20f)
-                translationZ = dpF(14f)
+                translationY = -dpF(3f)
+                scaleX = 1.04f
+                scaleY = 1.04f
+                elevation = dpF(16f)
+                translationZ = dpF(10f)
                 alpha = 1f
             } else if (isReorderActive) {
-                scaleX = 0.96f
-                scaleY = 0.96f
-                alpha = 0.58f
+                alpha = 0.55f
             }
         }
 
@@ -2905,11 +3319,11 @@ class MainActivity : Activity() {
         val rowInner = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(22f), dp(16f), dp(22f), dp(16f))
+            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
         }
         val iconWrap = FrameLayout(this).apply {
             background = GradientDrawable().apply {
-                cornerRadius = dpF(12f)
+                cornerRadius = dpF(11f)
                 setColor(if (isDark) 0x18F4F1EA else 0x16101D2E)
                 setStroke(dp(1f), if (isDark) 0x1FF4F1EA else 0x18101D2E)
             }
@@ -2917,9 +3331,9 @@ class MainActivity : Activity() {
         iconWrap.addView(QuickIconView(
             this,
             if (input.kind == TvInputKind.TUNER) QuickIconView.IconType.TV else QuickIconView.IconType.HDMI
-        ).apply { setIconColor(monoInk) }, FrameLayout.LayoutParams(dp(24f), dp(24f), Gravity.CENTER))
-        rowInner.addView(iconWrap, LinearLayout.LayoutParams(dp(48f), dp(48f)).apply {
-            rightMargin = dp(16f)
+        ).apply { setIconColor(monoInk) }, FrameLayout.LayoutParams(dp(20f), dp(20f), Gravity.CENTER))
+        rowInner.addView(iconWrap, LinearLayout.LayoutParams(dp(40f), dp(40f)).apply {
+            rightMargin = dp(13f)
         })
 
         val tCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -2947,19 +3361,25 @@ class MainActivity : Activity() {
             setTextColor(if (input.isConnected && isDark) 0xCCA7F3D0.toInt() else boneTertiary())
             typeface = fontSemiBold
             letterSpacing = 0.12f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         })
         tCol.addView(statusRow)
         tCol.addView(TextView(this).apply {
             text = input.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             setTextColor(bonePrimary())
             typeface = fontSemiBold
-            setPadding(0, dp(3f), 0, 0)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(2f), 0, 0)
         })
         tCol.addView(TextView(this).apply {
             text = input.subLabel
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(boneSecondary())
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(2f), 0, 0)
         })
         rowInner.addView(tCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -2968,6 +3388,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
+        val kineticLight = addKineticLightOverlay(card, radius, 0xFFF4F1EA.toInt())
         val glintView = SpecularGlintView(this, radius)
         card.addView(glintView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2981,12 +3402,9 @@ class MainActivity : Activity() {
         card.setOnFocusChangeListener { v, hasFocus ->
             if (isReorderActive) return@setOnFocusChangeListener
             cardSurface.setCardFocused(hasFocus)
-            cardBg.setStroke(
-                dp(if (hasFocus) 1.5f else 1f),
-                if (hasFocus) (if (isDark) 0x9AF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
-                else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
-            )
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.045f, liftDp = 3.5f)
+            kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
+            v.elevation = dpF(if (hasFocus) 16f else 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 4f, keyCode = lastDpadKeyCode)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
                 glintView.triggerGlint()
@@ -3009,6 +3427,7 @@ class MainActivity : Activity() {
             }
         }
         card.setOnLongClickListener {
+            soundEngine.playLongPressLock()
             showInputOptionsModal(input)
             true
         }
@@ -3196,12 +3615,14 @@ class MainActivity : Activity() {
             clipChildren = true
             clipToPadding = true
         }
+        appsScrollView = scroll
         val grid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(6f), dp(8f), dp(6f), dp(20f))
+            setPadding(dp(8f), dp(14f), dp(8f), dp(26f))
         }
+        appsGridLayout = grid
 
         val orderedIndexMap = HashMap<String, Int>(allApps.size)
         allApps.forEachIndexed { idx, item -> orderedIndexMap[item.packageName] = idx }
@@ -3273,16 +3694,14 @@ class MainActivity : Activity() {
                 rightMargin = dp(6f)
             }
             if (isMoving) {
-                translationY = -dpF(12f)
-                scaleX = 1.08f
-                scaleY = 1.08f
-                elevation = dpF(20f)
-                translationZ = dpF(14f)
+                translationY = -dpF(3f)
+                scaleX = 1.04f
+                scaleY = 1.04f
+                elevation = dpF(16f)
+                translationZ = dpF(10f)
                 alpha = 1f
             } else if (isReorderActive) {
-                scaleX = 0.96f
-                scaleY = 0.96f
-                alpha = 0.58f
+                alpha = 0.55f
             }
         }
         val cardSurface = BeoCardSurfaceView(
@@ -3320,6 +3739,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
+        val kineticLight = addKineticLightOverlay(card, radius, app.accentColor)
         val glintView = SpecularGlintView(this, radius)
         card.addView(glintView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -3333,12 +3753,9 @@ class MainActivity : Activity() {
         card.setOnFocusChangeListener { v, hasFocus ->
             if (isReorderActive) return@setOnFocusChangeListener
             cardSurface.setCardFocused(hasFocus)
-            bg.setStroke(
-                dp(if (hasFocus) 1.5f else 1f),
-                if (hasFocus) (if (isDark) 0x9AF4F1EA.toInt() else GlassTheme.ACCENT_AZURE)
-                else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
-            )
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 4f)
+            kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
+            v.elevation = dpF(if (hasFocus) 18f else 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.11f, liftDp = 6f, keyCode = lastDpadKeyCode)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
                 glintView.triggerGlint()
@@ -3358,6 +3775,7 @@ class MainActivity : Activity() {
             if (reorderingPkg != null) exitReorderMode() else launchAndRecordApp(app)
         }
         card.setOnLongClickListener {
+            soundEngine.playLongPressLock()
             showAppOptionsModal(app, fromGrid = true)
             true
         }
@@ -3652,9 +4070,15 @@ class MainActivity : Activity() {
     }
 
     private fun openModal(cardView: View, initialFocus: View?) {
+        soundEngine.playModalReveal()
         applyUrbanistRecursive(cardView)
         lastFocusedBeforeModal = currentFocus
         elasticFocusOverlay.hide()
+        if (::topBarTooltip.isInitialized) {
+            topBarTooltip.animate().cancel()
+            topBarTooltip.alpha = 0f
+            topBarTooltip.visibility = View.INVISIBLE
+        }
         setBackgroundFocusBlocked(true)
 
         overlayHost.removeAllViews()
@@ -3697,9 +4121,15 @@ class MainActivity : Activity() {
     }
 
     private fun openRightDrawerModal(drawerView: View, widthDp: Float, initialFocus: View?) {
+        soundEngine.playModalReveal()
         applyUrbanistRecursive(drawerView)
         lastFocusedBeforeModal = currentFocus
         elasticFocusOverlay.hide()
+        if (::topBarTooltip.isInitialized) {
+            topBarTooltip.animate().cancel()
+            topBarTooltip.alpha = 0f
+            topBarTooltip.visibility = View.INVISIBLE
+        }
         setBackgroundFocusBlocked(true)
 
         overlayHost.removeAllViews()
@@ -3752,6 +4182,7 @@ class MainActivity : Activity() {
     }
 
     private fun closeModal() {
+        soundEngine.playDismiss()
         overlayHost.animate().alpha(0f).setDuration(140L).withEndAction {
             overlayHost.removeAllViews()
             overlayHost.visibility = View.GONE
@@ -4358,7 +4789,7 @@ class MainActivity : Activity() {
             typeface = fontSerif
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(TextView(this).apply {
-            text = "v3.2 · BeoCinema"
+            text = "v3.3 · OHALOS"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f)
             setTextColor(boneTertiary())
             typeface = fontMedium
@@ -4791,7 +5222,7 @@ class MainActivity : Activity() {
                 if (info == null) {
                     toast("Güncelleme kontrolü başarısız (interneti kontrol et)")
                 } else if (!isNewer) {
-                    toast("CamTV güncel (v${updateManager.getInstalledVersionName()})")
+                    toast("OHALOS güncel (v${updateManager.getInstalledVersionName()})")
                 } else {
                     showUpdateAvailableModal(info)
                 }
@@ -4839,11 +5270,6 @@ class MainActivity : Activity() {
         var downloading = false
         val installBtn = makeModalButton("İndir ve TV'ye Kur", QuickIconView.IconType.REFRESH, monoIcon) {
             if (downloading) return@makeModalButton
-            if (!updateManager.canInstallPackages()) {
-                toast("Önce CamTV için 'Bilinmeyen Uygulamaları Yükle' iznini aç")
-                updateManager.openInstallPermissionSettings()
-                return@makeModalButton
-            }
             downloading = true
             statusTv.text = "İndiriliyor... %0"
             ioExecutor.execute {
@@ -4852,20 +5278,34 @@ class MainActivity : Activity() {
                 }
                 mainHandler.post {
                     downloading = false
-                    if (file != null) {
-                        statusTv.text = "Kurulum ekranı açılıyor..."
-                        closeModal()
-                        if (!updateManager.launchInstaller()) {
-                            toast("Kurulum ekranı açılamadı")
-                        }
-                    } else {
+                    if (file == null) {
                         statusTv.text = "İndirme başarısız, tekrar dene"
                         toast("APK indirilemedi")
+                        return@post
+                    }
+                    if (!updateManager.canInstallPackages()) {
+                        updateManager.setPendingInstall(true)
+                        statusTv.text = "İzin bekleniyor — OHALOS iznini açıp geri dön"
+                        toast("OHALOS için 'Bilinmeyen uygulamalara izin ver' ayarını açın; geri dönünce kurulum otomatik başlar")
+                        updateManager.openInstallPermissionSettings(this)
+                        return@post
+                    }
+                    updateManager.setPendingInstall(false)
+                    statusTv.text = "Kurulum açılıyor..."
+                    val launched = updateManager.launchInstaller(this)
+                    if (launched) {
+                        closeModal()
+                    } else {
+                        statusTv.text = "Kurulum başlatılamadı"
+                        toast("Kurulum başlatılamadı; Yükleme İzni Ayarları'nı kontrol et")
                     }
                 }
             }
         }
         panel.addView(installBtn)
+        panel.addView(makeModalButton("Yükleme İzni Ayarları", QuickIconView.IconType.SETTINGS, monoIcon) {
+            updateManager.openInstallPermissionSettings(this)
+        })
         panel.addView(makeModalButton("Daha Sonra", QuickIconView.IconType.LEFT, monoIcon) { closeModal() })
         openModal(panel, installBtn)
     }
@@ -5505,6 +5945,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
+        val kineticLight = addKineticLightOverlay(card, radius, 0xFFF4F1EA.toInt())
         val glintView = SpecularGlintView(this, radius)
         card.addView(glintView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -5513,13 +5954,9 @@ class MainActivity : Activity() {
 
         card.setOnFocusChangeListener { v, hasFocus ->
             cardSurface.setCardFocused(hasFocus)
-            cardBg.setStroke(
-                dp(if (hasFocus) 1.7f else if (hasAlert) 1.35f else 1f),
-                if (hasFocus) 0xFFF4F1EA.toInt()
-                else if (hasAlert) 0x8AF4F1EA.toInt()
-                else (if (isDark) 0x1CF4F1EA else 0x26101D2E)
-            )
-            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.055f, liftDp = 4f)
+            kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
+            v.elevation = dpF(if (hasFocus) 18f else 2f)
+            GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.09f, liftDp = 6f, keyCode = lastDpadKeyCode)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
                 glintView.triggerGlint()
@@ -5536,6 +5973,7 @@ class MainActivity : Activity() {
         }
         card.setOnClickListener { showSeriesOptionsModal(series) }
         card.setOnLongClickListener {
+            soundEngine.playLongPressLock()
             showSeriesOptionsModal(series)
             true
         }
@@ -5807,8 +6245,10 @@ class MainActivity : Activity() {
     private fun makeHorizontalStrip(): HorizontalScrollView {
         return HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            clipChildren = false
+            clipChildren = true
             clipToPadding = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(20f))
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             setOnScrollChangeListener { _, _, _, _, _ ->
                 if (::elasticFocusOverlay.isInitialized) {

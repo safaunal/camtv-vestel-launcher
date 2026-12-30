@@ -26,7 +26,29 @@ class VolumeAccessibilityService : AccessibilityService() {
         var isRunning: Boolean = false
 
         @Volatile
+        var isHomeInForeground: Boolean = false
+
+        @Volatile
         var lastKeyInterceptMs: Long = 0L
+
+        @Volatile
+        var pendingColorShortcutId: String? = null
+
+        @Volatile
+        var pendingColorShortcutAtMs: Long = 0L
+
+        @Volatile
+        var lastInterceptedKeyCode: Int = 0
+
+        @Volatile
+        var lastInterceptedTimeMs: Long = 0L
+
+        fun consumePendingColorShortcut(): String? {
+            val id = pendingColorShortcutId ?: return null
+            val age = SystemClock.uptimeMillis() - pendingColorShortcutAtMs
+            pendingColorShortcutId = null
+            return if (age in 0L..3500L) id else null
+        }
 
         private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
         private const val ACTION_STREAM_MUTE_CHANGED = "android.media.STREAM_MUTE_CHANGED_ACTION"
@@ -38,6 +60,13 @@ class VolumeAccessibilityService : AccessibilityService() {
     private var hudView: VolumeHudView? = null
     private var isOverlayAttached: Boolean = false
     private var receiverRegistered: Boolean = false
+
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val bgExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile
+    private var cachedDefaultTargets: Map<String, String> = emptyMap()
+    @Volatile
+    private var cachedInputs: List<TvInputItem> = emptyList()
 
     private val volumeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -75,7 +104,47 @@ class VolumeAccessibilityService : AccessibilityService() {
         }
 
         isRunning = true
+        preloadShortcutCacheAsync()
         // Do NOT attach overlay at idle — zero SurfaceFlinger/GPU footprint when watching video!
+    }
+
+    private fun preloadShortcutCacheAsync() {
+        bgExecutor.execute {
+            try {
+                val inputs = TvInputRepository(this).loadInputs()
+                cachedInputs = inputs
+
+                val pkgs = mutableListOf<Pair<String, String>>()
+                val pm = packageManager
+                val seen = HashSet<String>()
+                for (cat in listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)) {
+                    val q = Intent(Intent.ACTION_MAIN).addCategory(cat)
+                    val resolved = pm.queryIntentActivities(q, 0)
+                    for (ri in resolved) {
+                        val pkg = ri.activityInfo?.packageName ?: continue
+                        if (pkg == packageName || !seen.add(pkg)) continue
+                        val lbl = ri.loadLabel(pm)?.toString().orEmpty()
+                        pkgs.add(Pair(pkg, lbl))
+                    }
+                }
+                fun findApp(vararg keys: String): String {
+                    val m = pkgs.firstOrNull { (pkg, lbl) ->
+                        val s = "$pkg $lbl".lowercase()
+                        keys.any { s.contains(it) }
+                    }
+                    return if (m != null) "app:${m.first}" else ""
+                }
+                val hdmi1 = inputs.firstOrNull { it.kind == TvInputKind.HDMI && it.hdmiNumber == 1 }
+                    ?: inputs.firstOrNull { it.kind == TvInputKind.HDMI }
+                cachedDefaultTargets = mapOf(
+                    "red" to findApp("youtube"),
+                    "green" to findApp("nuvio"),
+                    "yellow" to (if (hdmi1 != null) "input:${hdmi1.id}" else ""),
+                    "blue" to findApp("bein", "digiturk", "netflix")
+                )
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -87,6 +156,51 @@ class VolumeAccessibilityService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         if (event == null) return false
         val code = event.keyCode
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            code != KeyEvent.KEYCODE_VOLUME_UP &&
+            code != KeyEvent.KEYCODE_VOLUME_DOWN &&
+            code != KeyEvent.KEYCODE_VOLUME_MUTE
+        ) {
+            lastInterceptedKeyCode = code
+            lastInterceptedTimeMs = SystemClock.uptimeMillis()
+        }
+
+        // Global Color-Key Shortcuts:
+        // - If OHALOS Home is in foreground, return false so MainActivity handles it directly.
+        // - If another app (YouTube/Nuvio/Netflix/HDMI 1) is open, bring OHALOS to foreground
+        //   via GLOBAL_ACTION_HOME (+ MainActivity fallback) so MainActivity launches the target!
+        val colorId = when (code) {
+            KeyEvent.KEYCODE_PROG_RED -> "red"
+            KeyEvent.KEYCODE_PROG_GREEN -> "green"
+            KeyEvent.KEYCODE_PROG_YELLOW -> "yellow"
+            KeyEvent.KEYCODE_PROG_BLUE -> "blue"
+            else -> null
+        }
+        if (colorId != null) {
+            if (isHomeInForeground) return false
+            val saved = prefs.getColorKeyAction(colorId)
+            if (saved != null && saved.isBlank()) return false // Explicitly disabled ("Kapalı")
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                pendingColorShortcutId = colorId
+                pendingColorShortcutAtMs = SystemClock.uptimeMillis()
+                mainHandler.post {
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                    mainHandler.postDelayed({
+                        if (pendingColorShortcutId == colorId && !isHomeInForeground) {
+                            try {
+                                val homeIntent = Intent(this, MainActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                }
+                                startActivity(homeIntent)
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    }, 90L)
+                }
+            }
+            return true
+        }
+
         if (code != KeyEvent.KEYCODE_VOLUME_UP &&
             code != KeyEvent.KEYCODE_VOLUME_DOWN &&
             code != KeyEvent.KEYCODE_VOLUME_MUTE
@@ -104,6 +218,59 @@ class VolumeAccessibilityService : AccessibilityService() {
             handleGlobalVolume(direction)
         }
         return true
+    }
+
+    private fun launchGlobalShortcut(colorId: String, target: String) {
+        val colorName = when (colorId) {
+            "red" -> "Kırmızı"
+            "green" -> "Yeşil"
+            "yellow" -> "Sarı"
+            else -> "Mavi"
+        }
+        try {
+            if (target.startsWith("app:")) {
+                val pkg = target.removePrefix("app:")
+                val intent = packageManager.getLeanbackLaunchIntentForPackage(pkg)
+                    ?: packageManager.getLaunchIntentForPackage(pkg)
+                if (intent != null) {
+                    intent.addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                    )
+                    try {
+                        startActivity(intent)
+                    } catch (_: Throwable) {
+                        // Android 11 fallback via PendingIntent
+                        val pi = android.app.PendingIntent.getActivity(
+                            this,
+                            pkg.hashCode(),
+                            intent,
+                            android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                        )
+                        pi.send()
+                    }
+                    prefs.recordAppLaunch(pkg)
+                    val label = try {
+                        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+                    } catch (_: Throwable) {
+                        pkg.substringAfterLast('.')
+                    }
+                    android.widget.Toast.makeText(this, "$colorName · $label", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } else if (target.startsWith("input:")) {
+                val id = target.removePrefix("input:")
+                val inputRepo = TvInputRepository(this)
+                val inp = cachedInputs.firstOrNull { it.id == id }
+                    ?: inputRepo.loadInputs().firstOrNull { it.id == id }
+                if (inp != null) {
+                    val customName = prefs.getCustomInputLabel(inp)
+                    inputRepo.launchInput(inp)
+                    android.widget.Toast.makeText(this, "$colorName · $customName", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     private fun handleGlobalVolume(direction: Int) {

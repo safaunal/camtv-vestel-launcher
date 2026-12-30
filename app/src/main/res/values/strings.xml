@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">CamTV</string>
-    <string name="accessibility_volume_label">CamTV Global Ses Çubuğu</string>
-    <string name="accessibility_volume_desc">YouTube, Nuvio, beIN Connect ve tüm uygulamalarda Vestel sistem ses çubuğu yerine 60fps Liquid Glass ses çubuğunu gösterir.</string>
+    <string name="app_name">OHALOS</string>
+    <string name="accessibility_volume_label">OHALOS Global Ses Çubuğu &amp; Kısayollar</string>
+    <string name="accessibility_volume_desc">YouTube, Nuvio, beIN Connect ve tüm uygulamalarda 60fps OHALOS ses çubuğu ve renkli tuş kısayollarını çalıştırır.</string>
 </resources>

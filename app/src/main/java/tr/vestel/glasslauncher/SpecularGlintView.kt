@@ -267,9 +267,9 @@ class BeoPanelOverlayView(
 }
 
 /**
- * Upgrade #1: Apple tvOS-style one-shot diagonal sapphire specular glass glint on card focus.
- * Zero per-frame allocation (caches a single LinearGradient and sweeps via Matrix.setTranslate)
- * and zero idle cost (hides itself GONE immediately when the 420ms sweep finishes).
+ * Upgrade #1: Apple tvOS-style one-shot diagonal specular glass glint on card focus.
+ * Zero-allocation 60fps rendering: transforms cached LinearGradient via Matrix.setTranslate.
+ * Zero idle cost: hides itself (GONE) immediately when the 520ms sweep finishes.
  */
 class SpecularGlintView(
     context: Context,
@@ -279,12 +279,12 @@ class SpecularGlintView(
     private var progress: Float = -1f
     private var animator: ValueAnimator? = null
     private val glintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val glintMatrix = Matrix()
-    private var cachedShader: LinearGradient? = null
-    private var cachedW = -1
-    private var cachedH = -1
-    private val clipPath = Path()
     private val rect = RectF()
+    private val shaderMatrix = Matrix()
+    private var cachedShader: LinearGradient? = null
+    private var lastW = -1f
+    private var lastH = -1f
+    private var bandW = 0f
 
     init {
         visibility = GONE
@@ -296,9 +296,9 @@ class SpecularGlintView(
     fun triggerGlint() {
         animator?.cancel()
         visibility = VISIBLE
-        animator = ValueAnimator.ofFloat(-0.35f, 1.35f).apply {
-            duration = 420L
-            interpolator = DecelerateInterpolator(1.7f)
+        animator = ValueAnimator.ofFloat(-0.40f, 1.40f).apply {
+            duration = 520L
+            interpolator = DecelerateInterpolator(1.35f)
             addUpdateListener {
                 progress = it.animatedValue as Float
                 invalidate()
@@ -319,35 +319,30 @@ class SpecularGlintView(
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (progress < -0.34f || width <= 0 || height <= 0) return
+        if (progress < -0.39f || width <= 0 || height <= 0) return
         val w = width.toFloat()
         val h = height.toFloat()
+        rect.set(0f, 0f, w, h)
 
-        if (width != cachedW || height != cachedH || cachedShader == null) {
-            cachedW = width
-            cachedH = height
-            rect.set(0f, 0f, w, h)
-            clipPath.reset()
-            clipPath.addRoundRect(rect, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
-            val bandW = w * 0.44f
+        if (w != lastW || h != lastH || cachedShader == null) {
+            lastW = w
+            lastH = h
+            bandW = w * 0.56f
             cachedShader = LinearGradient(
                 -bandW * 0.5f, 0f,
-                bandW * 0.5f, h * 0.65f,
-                intArrayOf(0x00F4F1EA, 0x24F4F1EA, 0x58FFFFFF, 0x22F4F1EA, 0x00F4F1EA),
-                floatArrayOf(0f, 0.36f, 0.50f, 0.64f, 1f),
+                bandW * 0.5f, h * 0.72f,
+                intArrayOf(0x00FFFFFF, 0x3CFFFFFF, 0xB8FFFFFF.toInt(), 0x54FFFFFF, 0x00FFFFFF),
+                floatArrayOf(0f, 0.30f, 0.48f, 0.68f, 1f),
                 Shader.TileMode.CLAMP
             )
             glintPaint.shader = cachedShader
         }
 
-        val shader = cachedShader ?: return
-        glintMatrix.setTranslate(w * progress, 0f)
-        shader.setLocalMatrix(glintMatrix)
+        val cx = w * progress
+        shaderMatrix.setTranslate(cx, 0f)
+        cachedShader?.setLocalMatrix(shaderMatrix)
 
-        val save = canvas.save()
-        canvas.clipPath(clipPath)
-        canvas.drawRect(rect, glintPaint)
-        canvas.restoreToCount(save)
+        canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, glintPaint)
     }
 }
 

@@ -1,6 +1,7 @@
 build/
 dist/
 *.jks
+!camtv-release.jks
 *.keystore
 .gradle/
 .idea/
