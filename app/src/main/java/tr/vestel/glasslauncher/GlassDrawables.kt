@@ -101,16 +101,26 @@ class LiquidGlassDrawable(
                 opacityScale != lastOpacityScale
             )
 
-        // 1. Subtle architectural drop shadow
+        // 1. Multi-pass feathered cinema drop shadow (smooth radial corner fade, zero sharp edges)
         if (pad > 0.5f) {
-            if (focused) {
-                shadowPaint.color = if (darkMode) 0x88000000.toInt() else 0x2618304D
-                shadowRect.set(rect.left - pad * 0.25f, rect.top + pad * 0.35f, rect.right + pad * 0.25f, rect.bottom + pad * 0.85f)
-                canvas.drawRoundRect(shadowRect, r + pad * 0.2f, r + pad * 0.2f, shadowPaint)
-            } else {
-                shadowPaint.color = if (darkMode) 0x48000000 else 0x1418304D
-                shadowRect.set(rect.left, rect.top + pad * 0.28f, rect.right, rect.bottom + pad * 0.45f)
-                canvas.drawRoundRect(shadowRect, r + pad * 0.1f, r + pad * 0.1f, shadowPaint)
+            val baseA = if (focused) (if (darkMode) 0.34f else 0.14f) else (if (darkMode) 0.18f else 0.08f)
+            val baseColor = if (darkMode) 0xFF000000.toInt() else 0xFF18304D.toInt()
+            val layers = 4
+            for (i in layers downTo 1) {
+                val frac = i.toFloat() / layers.toFloat()
+                val spreadX = pad * (0.12f + 0.45f * frac)
+                val spreadBottom = pad * (0.25f + 0.75f * frac)
+                val spreadTop = pad * (0.08f + 0.22f * frac)
+                val layerAlpha = baseA * (1f - frac * 0.72f) / layers.toFloat() * 1.85f
+                shadowPaint.color = GlassTheme.withAlpha(baseColor, layerAlpha)
+                shadowRect.set(
+                    rect.left - spreadX,
+                    rect.top + spreadTop,
+                    rect.right + spreadX,
+                    rect.bottom + spreadBottom
+                )
+                val sr = r + spreadX * 0.85f
+                canvas.drawRoundRect(shadowRect, sr, sr, shadowPaint)
             }
         }
 

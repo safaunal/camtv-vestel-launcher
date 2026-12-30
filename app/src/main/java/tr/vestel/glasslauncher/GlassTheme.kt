@@ -98,7 +98,7 @@ object GlassTheme {
 
         val liftPx = if (hasFocus) -dp(view.context, liftDp) else 0f
         val targetScale = if (hasFocus) scaleUp else 1.0f
-        val targetZ = if (hasFocus) dp(view.context, 18f) else 0f
+        val targetZ = if (hasFocus) dp(view.context, 10f) else 0f
 
         if (hasFocus) {
             if (enable3D && keyCode != 0) {

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="tr.vestel.glasslauncher"
-    android:versionCode="49"
-    android:versionName="3.6.0">
+    android:versionCode="50"
+    android:versionName="3.6.1">
 
     <uses-sdk
         android:minSdkVersion="29"
@@ -72,6 +72,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".UpdateInstallActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="standard"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <provider
             android:name=".ApkFileProvider"

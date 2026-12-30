@@ -195,48 +195,52 @@ class UpdateManager(private val context: Context) {
     }
 
     /**
-     * Android TV 11 fix: Launch ACTION_VIEW directly from foreground Activity via startActivityForResult
-     * WITHOUT FLAG_ACTIVITY_NEW_TASK so PackageInstaller receives our real callingPackage & UID token
-     * (prevents the infinite "Allow unknown apps" permission loop caused by BroadcastReceiver + NEW_TASK).
+     * Launches the dedicated standard-mode UpdateInstallActivity so PackageInstaller receives
+     * our verified Binder UID / callingPackage without singleTask HOME-launcher stripping.
      */
     fun launchInstaller(activity: android.app.Activity): Boolean {
         val apkFile = updateApkFile()
         if (!apkFile.exists() || apkFile.length() < 100_000L) return false
-
-        // Primary: Foreground Activity startActivityForResult(ACTION_VIEW) with explicit URI permission grants
-        try {
-            val uri = ApkFileProvider.getUpdateUri()
-            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                clipData = android.content.ClipData.newRawUri("OHALOS Update", uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                putExtra(Intent.EXTRA_RETURN_RESULT, true)
-            }
-            val resolved = activity.packageManager.queryIntentActivities(viewIntent, 0)
-            for (ri in resolved) {
-                try {
-                    activity.grantUriPermission(
-                        ri.activityInfo.packageName,
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                } catch (_: Throwable) {
-                }
-            }
-            @Suppress("DEPRECATION")
-            activity.startActivityForResult(viewIntent, REQ_INSTALL_APK)
-            return true
+        return try {
+            UpdateInstallActivity.start(activity)
+            true
         } catch (_: Throwable) {
+            false
         }
+    }
 
-        // Fallback: Official PackageInstaller.Session API (routed back to foreground Activity via InstallResultReceiver)
+    /**
+     * Primary Android 10/11 install path: Official PackageInstaller.Session API.
+     * Binds our verified UID & originatingUid directly in system_server via Binder so
+     * Android TV 11 goes straight to "Update OHALOS?" without the unknown-sources loop.
+     */
+    fun commitPackageInstallerSession(): Boolean {
+        val apkFile = updateApkFile()
+        if (!apkFile.exists() || apkFile.length() < 100_000L) return false
+
         return try {
             val installer = context.packageManager.packageInstaller
+            // Abandon any stale previous sessions from this app before starting a fresh one
+            try {
+                for (info in installer.mySessions) {
+                    if (info.installerPackageName == context.packageName) {
+                        installer.abandonSession(info.sessionId)
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+
             val params = android.content.pm.PackageInstaller.SessionParams(
                 android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL
             ).apply {
                 setAppPackageName(context.packageName)
                 setSize(apkFile.length())
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    setInstallReason(android.content.pm.PackageManager.INSTALL_REASON_USER)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    setOriginatingUid(android.os.Process.myUid())
+                }
             }
             val sessionId = installer.createSession(params)
             installer.openSession(sessionId).use { session ->
@@ -262,6 +266,41 @@ class UpdateManager(private val context: Context) {
                 )
                 session.commit(pending.intentSender)
             }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Secondary fallback (called from standard-mode UpdateInstallActivity only if Session API fails).
+     */
+    @Suppress("DEPRECATION")
+    fun launchInstallPackageFallback(activity: android.app.Activity): Boolean {
+        val apkFile = updateApkFile()
+        if (!apkFile.exists() || apkFile.length() < 100_000L) return false
+        return try {
+            val uri = ApkFileProvider.getUpdateUri()
+            val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                clipData = android.content.ClipData.newRawUri("OHALOS Update", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                putExtra(Intent.EXTRA_RETURN_RESULT, true)
+                putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, activity.packageName)
+            }
+            val resolved = activity.packageManager.queryIntentActivities(intent, 0)
+            for (ri in resolved) {
+                try {
+                    activity.grantUriPermission(
+                        ri.activityInfo.packageName,
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: Throwable) {
+                }
+            }
+            activity.startActivityForResult(intent, REQ_INSTALL_APK)
             true
         } catch (_: Throwable) {
             false

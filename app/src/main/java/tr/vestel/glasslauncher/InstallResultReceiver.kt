@@ -15,6 +15,8 @@ class InstallResultReceiver : BroadcastReceiver() {
     companion object {
         @Volatile
         var onPendingUserAction: ((Intent) -> Boolean)? = null
+        @Volatile
+        var onInstallFinished: ((Boolean, String) -> Unit)? = null
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -43,13 +45,16 @@ class InstallResultReceiver : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_SUCCESS -> {
                 Toast.makeText(context, "OHALOS başarıyla güncellendi!", Toast.LENGTH_LONG).show()
+                onInstallFinished?.invoke(true, "")
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
                 Toast.makeText(context, "Güncelleme iptal edildi", Toast.LENGTH_SHORT).show()
+                onInstallFinished?.invoke(false, "aborted")
             }
             else -> {
                 val detail = if (message.isNotBlank()) " ($message)" else ""
                 Toast.makeText(context, "Kurulum başarısız$detail", Toast.LENGTH_LONG).show()
+                onInstallFinished?.invoke(false, message)
             }
         }
     }

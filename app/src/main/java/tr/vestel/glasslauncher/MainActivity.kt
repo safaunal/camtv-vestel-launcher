@@ -326,16 +326,6 @@ class MainActivity : Activity() {
         MediaSessionTrackerService.onActivePlaybackChanged = {
             mainHandler.post { updateNowPlayingPill() }
         }
-        InstallResultReceiver.onPendingUserAction = { confirmIntent ->
-            try {
-                confirmIntent.flags = confirmIntent.flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
-                @Suppress("DEPRECATION")
-                startActivityForResult(confirmIntent, UpdateManager.REQ_INSTALL_APK)
-                true
-            } catch (_: Throwable) {
-                false
-            }
-        }
         if (updateManager.isPendingInstall() && updateManager.canInstallPackages() && updateManager.hasPendingDownloadedApk()) {
             updateManager.setPendingInstall(false)
             mainHandler.postDelayed({
@@ -355,7 +345,6 @@ class MainActivity : Activity() {
     override fun onPause() {
         VolumeAccessibilityService.isHomeInForeground = false
         MediaSessionTrackerService.onActivePlaybackChanged = null
-        InstallResultReceiver.onPendingUserAction = null
         nowPlayingEq?.setState(false, GlassTheme.ACCENT_GREEN)
         ambientKenBurnsAnim?.cancel()
         backdropView.stopAmbientAnimation()
@@ -2481,7 +2470,6 @@ class MainActivity : Activity() {
             glass.setFocusedState(false)
             cardSurface.setCardFocused(hasFocus)
             kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
-            v.elevation = dpF(if (hasFocus) 22f else 2f)
             GlassTheme.animateFocus(
                 v, hasFocus,
                 scaleUp = 1.10f,
@@ -2934,7 +2922,6 @@ class MainActivity : Activity() {
                 .setDuration(180L)
                 .start()
 
-            v.elevation = dpF(if (hasFocus) 24f else 2f)
             GlassTheme.animateFocus(
                 v, hasFocus,
                 scaleUp = 1.12f,
@@ -3281,6 +3268,8 @@ class MainActivity : Activity() {
         val card = FrameLayout(this).apply {
             tag = "input_${input.id}"
             background = cardBg
+            outlineProvider = roundedOutline(radius)
+            clipToOutline = true
             isFocusable = true
             isClickable = true
             isLongClickable = true
@@ -3403,7 +3392,6 @@ class MainActivity : Activity() {
             if (isReorderActive) return@setOnFocusChangeListener
             cardSurface.setCardFocused(hasFocus)
             kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
-            v.elevation = dpF(if (hasFocus) 16f else 2f)
             GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.06f, liftDp = 4f, keyCode = lastDpadKeyCode)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
@@ -3685,6 +3673,8 @@ class MainActivity : Activity() {
         val card = FrameLayout(this).apply {
             tag = "grid_${app.packageName}"
             background = bg
+            outlineProvider = roundedOutline(radius)
+            clipToOutline = true
             isFocusable = true
             isClickable = true
             isLongClickable = true
@@ -3754,7 +3744,6 @@ class MainActivity : Activity() {
             if (isReorderActive) return@setOnFocusChangeListener
             cardSurface.setCardFocused(hasFocus)
             kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
-            v.elevation = dpF(if (hasFocus) 18f else 2f)
             GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.11f, liftDp = 6f, keyCode = lastDpadKeyCode)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
@@ -4207,7 +4196,9 @@ class MainActivity : Activity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = bg
-            elevation = dpF(20f)
+            outlineProvider = roundedOutline(dpF(24f), shadowAlpha = 0.28f)
+            clipToOutline = true
+            elevation = dpF(12f)
             setPadding(dp(padH), dp(padV), dp(padH), dp(padV))
             minimumWidth = dp(widthDp)
             layoutParams = LinearLayout.LayoutParams(dp(widthDp), ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -4752,7 +4743,9 @@ class MainActivity : Activity() {
                 cornerRadius = radius
                 setStroke(dp(1.25f), if (isDark) 0x2BF4F1EA else 0x3A101D2E)
             }
-            elevation = dpF(22f)
+            outlineProvider = roundedOutline(radius, shadowAlpha = 0.28f)
+            clipToOutline = true
+            elevation = dpF(12f)
             clipChildren = true
             clipToPadding = true
         }
@@ -5835,6 +5828,8 @@ class MainActivity : Activity() {
 
         val card = FrameLayout(this).apply {
             background = cardBg
+            outlineProvider = roundedOutline(radius)
+            clipToOutline = true
             isFocusable = true
             isClickable = true
             isLongClickable = true
@@ -5955,7 +5950,6 @@ class MainActivity : Activity() {
         card.setOnFocusChangeListener { v, hasFocus ->
             cardSurface.setCardFocused(hasFocus)
             kineticLight.animate().alpha(if (hasFocus) 1f else 0f).setDuration(160L).start()
-            v.elevation = dpF(if (hasFocus) 18f else 2f)
             GlassTheme.animateFocus(v, hasFocus, scaleUp = 1.09f, liftDp = 6f, keyCode = lastDpadKeyCode)
             if (hasFocus) {
                 elasticFocusOverlay.hide()
@@ -6280,10 +6274,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun roundedOutline(radiusPx: Float): ViewOutlineProvider {
+    private fun roundedOutline(radiusPx: Float, shadowAlpha: Float = 0f): ViewOutlineProvider {
         return object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
                 outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                outline.alpha = shadowAlpha
             }
         }
     }
