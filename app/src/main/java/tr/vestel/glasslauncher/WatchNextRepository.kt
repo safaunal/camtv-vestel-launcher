@@ -92,6 +92,7 @@ class WatchNextRepository(
         val mediaHistory = prefs.getMediaHistory()
         for (entry in mediaHistory) {
             if (result.size >= 8) break
+            if (isExcludedFromWatchNext(entry.packageName, entry.title)) continue
             val dedupKey = "${entry.packageName}|${entry.title.trim().lowercase()}"
             if (!seenKeys.add(dedupKey)) continue
 
@@ -137,27 +138,20 @@ class WatchNextRepository(
             )
         }
 
-        // 2. Priority 2: Official Android TV Watch Next database (if permitted)
+        // 2. Priority 2: Official Android TV Watch Next database (schema-safe fallback if any column differs on Vestel TV 11)
         try {
-            val projection = arrayOf(
-                "_id",
-                "package_name",
-                "title",
-                "episode_title",
-                "season_display_number",
-                "episode_display_number",
-                "poster_art_uri",
-                "intent_uri",
-                "last_playback_position_millis",
-                "duration_millis"
-            )
-            context.contentResolver.query(
-                WATCH_NEXT_URI,
-                projection,
-                null,
-                null,
-                "last_engagement_time_utc_millis DESC"
-            )?.use { c ->
+            val cursor = try {
+                context.contentResolver.query(
+                    WATCH_NEXT_URI,
+                    null,
+                    null,
+                    null,
+                    "last_engagement_time_utc_millis DESC"
+                )
+            } catch (_: Throwable) {
+                context.contentResolver.query(WATCH_NEXT_URI, null, null, null, null)
+            }
+            cursor?.use { c ->
                 val idxId = c.getColumnIndex("_id")
                 val idxPkg = c.getColumnIndex("package_name")
                 val idxTitle = c.getColumnIndex("title")
@@ -165,6 +159,7 @@ class WatchNextRepository(
                 val idxSeason = c.getColumnIndex("season_display_number")
                 val idxEp = c.getColumnIndex("episode_display_number")
                 val idxPoster = c.getColumnIndex("poster_art_uri")
+                val idxThumb = c.getColumnIndex("thumbnail_uri")
                 val idxIntent = c.getColumnIndex("intent_uri")
                 val idxPos = c.getColumnIndex("last_playback_position_millis")
                 val idxDur = c.getColumnIndex("duration_millis")
@@ -172,7 +167,7 @@ class WatchNextRepository(
                 while (c.moveToNext() && result.size < 8) {
                     val pkg = if (idxPkg >= 0) c.getString(idxPkg).orEmpty() else ""
                     val title = if (idxTitle >= 0) c.getString(idxTitle).orEmpty().trim() else ""
-                    if (title.isEmpty()) continue
+                    if (title.isEmpty() || isExcludedFromWatchNext(pkg, title)) continue
 
                     val dedupKey = "$pkg|${title.lowercase()}"
                     if (!seenKeys.add(dedupKey)) continue
@@ -180,7 +175,11 @@ class WatchNextRepository(
                     val epTitle = if (idxEpTitle >= 0) c.getString(idxEpTitle).orEmpty().trim() else ""
                     val season = if (idxSeason >= 0) c.getString(idxSeason).orEmpty().trim() else ""
                     val ep = if (idxEp >= 0) c.getString(idxEp).orEmpty().trim() else ""
-                    val poster = if (idxPoster >= 0) c.getString(idxPoster) else null
+                    val posterRaw = if (idxPoster >= 0) c.getString(idxPoster) else null
+                    val thumbRaw = if (idxThumb >= 0) c.getString(idxThumb) else null
+                    val poster = posterRaw?.takeIf { it.isNotBlank() }
+                        ?: thumbRaw?.takeIf { it.isNotBlank() }
+                        ?: "cinemeta://$title"
                     val intentUri = if (idxIntent >= 0) c.getString(idxIntent) else null
                     val posMs = if (idxPos >= 0) c.getLong(idxPos) else 0L
                     val durMs = if (idxDur >= 0) c.getLong(idxDur) else 0L
@@ -235,18 +234,15 @@ class WatchNextRepository(
         } catch (_: Throwable) {
         }
 
-        // 3. Hybrid fallback: ensure Continue Watching strip always has useful recent/favorite media shortcuts
+        // 3. Hybrid fallback: ONLY real media/streaming apps (NEVER Settings/Ayarlar or system utilities!)
         if (result.size < 4) {
             val seenPkgs = result.map { it.packageName }.toMutableSet()
             val recentPkgs = prefs.getRecentPackages()
             val candidates = mutableListOf<AppItem>()
-            recentPkgs.forEach { pkg -> appByPkg[pkg]?.let { candidates.add(it) } }
-            allApps.filter { app ->
-                val k = (app.packageName + " " + app.label).lowercase()
-                k.contains("nuvio") || k.contains("youtube") || k.contains("bein") ||
-                    k.contains("netflix") || k.contains("prime") || k.contains("disney") ||
-                    k.contains("stremio") || k.contains("cloudstream")
-            }.forEach { candidates.add(it) }
+            recentPkgs.forEach { pkg ->
+                appByPkg[pkg]?.takeIf { isMediaAppForWatchNext(it) }?.let { candidates.add(it) }
+            }
+            allApps.filter { isMediaAppForWatchNext(it) }.forEach { candidates.add(it) }
 
             for (app in candidates) {
                 if (result.size >= 6) break
@@ -273,6 +269,34 @@ class WatchNextRepository(
 
         val dismissed = prefs.getDismissedWatchNextIds()
         return if (dismissed.isEmpty()) result else result.filterNot { dismissed.contains(it.id) }
+    }
+
+    private fun isExcludedFromWatchNext(pkg: String, label: String): Boolean {
+        val k = "${pkg.lowercase()} ${label.lowercase()}"
+        return k.contains("settings") || k.contains("ayarlar") ||
+            k.contains("glasslauncher") || k.contains("launcher") ||
+            k.contains("vending") || k.contains("play store") ||
+            k.contains("packageinstaller") || k.contains("documentsui") ||
+            k.contains("filemanager") || k.contains("file commander") ||
+            k.contains("explorer") || k.contains("bugjaeger") ||
+            k.contains("downloader") || k.contains("systemui") ||
+            k.contains("setupwraith") || k.contains("tvsettings")
+    }
+
+    private fun isMediaAppForWatchNext(app: AppItem): Boolean {
+        if (isExcludedFromWatchNext(app.packageName, app.label)) return false
+        val k = "${app.packageName.lowercase()} ${app.label.lowercase()}"
+        return k.contains("youtube") || k.contains("smartube") || k.contains("netflix") ||
+            k.contains("nuvio") || k.contains("prime") || k.contains("amazon") ||
+            k.contains("disney") || k.contains("bein") || k.contains("digiturk") ||
+            k.contains("tod") || k.contains("exxen") || k.contains("gain") ||
+            k.contains("blutv") || k.contains("tabii") || k.contains("tivibu") ||
+            k.contains("tvplus") || k.contains("mubi") || k.contains("appletv") ||
+            k.contains("stremio") || k.contains("cloudstream") || k.contains("plex") ||
+            k.contains("kodi") || k.contains("jellyfin") || k.contains("emby") ||
+            k.contains("vlc") || k.contains("twitch") || k.contains("spotify") ||
+            k.contains("iptv") || k.contains("tivimate") || k.contains("ssport") ||
+            k.contains("trt") || k.contains("puhu") || k.contains("max") || k.contains("hbo")
     }
 
     private fun prettifyPackage(pkg: String): String {

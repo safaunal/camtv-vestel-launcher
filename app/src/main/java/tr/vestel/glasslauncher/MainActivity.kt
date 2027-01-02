@@ -1894,42 +1894,137 @@ class MainActivity : Activity() {
     // -------------------------------------------------------------------------
 
     private fun launchVoiceSearch() {
+        showQuickSearchModal()
+    }
+
+    private fun triggerSystemVoiceIntent(): Boolean {
         val pm = packageManager
-        val intents = mutableListOf<Intent>()
-
-        // 1. Android TV native Google Assistant (Katniss)
-        intents.add(Intent(Intent.ACTION_ASSIST).setPackage("com.google.android.katniss"))
-        intents.add(Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH).setPackage("com.google.android.katniss"))
-        pm.getLeanbackLaunchIntentForPackage("com.google.android.katniss")?.let { intents.add(it) }
-
-        // 2. Generic Android TV Global Search & Assist
-        intents.add(Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH))
-        intents.add(Intent(Intent.ACTION_ASSIST))
-        intents.add(Intent(Intent.ACTION_VOICE_COMMAND))
-
-        // 3. Speech recognizer fallback
-        intents.add(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-        })
-
+        val intents = listOf(
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+            },
+            Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH),
+            Intent(Intent.ACTION_ASSIST),
+            Intent(Intent.ACTION_VOICE_COMMAND)
+        )
         for (intent in intents) {
             try {
                 if (intent.resolveActivity(pm) != null) {
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     startActivity(intent)
-                    return
+                    return true
                 }
             } catch (_: Throwable) {
             }
         }
-
-        // 4. Last-resort Android TV framework global search
-        try {
-            if (onSearchRequested()) return
+        return try {
+            onSearchRequested()
         } catch (_: Throwable) {
+            false
         }
-        toast("Bu TV'de Google Asistan veya sesli arama paketi bulunamadı")
+    }
+
+    private fun showQuickSearchModal() {
+        val monoIcon = if (isDark) 0xDCF4F1EA.toInt() else 0xCC1A2230.toInt()
+        val panel = makeModalPanel(460f, padH = 22f, padV = 20f)
+
+        panel.addView(TextView(this).apply {
+            text = "ARAMA & SESLİ KOMUT"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setTextColor(boneTertiary())
+            typeface = fontSemiBold
+            letterSpacing = 0.16f
+        }, matchWrap(bottom = 3f))
+
+        panel.addView(TextView(this).apply {
+            text = "Uygulama veya İçerik Ara"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTextColor(bonePrimary())
+            typeface = fontSerif
+        }, matchWrap(bottom = 12f))
+
+        val inputBg = GradientDrawable().apply {
+            cornerRadius = dpF(12f)
+            setColor(if (isDark) 0x1EFFFFFF else 0x80FFFFFF.toInt())
+            setStroke(dp(1.2f), if (isDark) 0x44F4F1EA else 0x3A101D2E)
+        }
+        val queryField = android.widget.EditText(this).apply {
+            hint = "Örn: YouTube, Netflix, film adı..."
+            setHintTextColor(boneTertiary())
+            setTextColor(bonePrimary())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = fontMedium
+            background = inputBg
+            isSingleLine = true
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        panel.addView(queryField, matchWrap(bottom = 10f))
+
+        val resultsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        panel.addView(resultsBox, matchWrap(bottom = 10f))
+
+        fun refreshMatches(raw: String) {
+            resultsBox.removeAllViews()
+            val q = raw.trim().lowercase(Locale("tr", "TR"))
+            if (q.isEmpty()) return
+            val all = (pinnedApps + otherApps).distinctBy { it.packageName }
+            val hits = all.filter {
+                it.label.lowercase(Locale("tr", "TR")).contains(q) ||
+                    it.packageName.lowercase(Locale.ROOT).contains(q)
+            }.take(4)
+            for (app in hits) {
+                resultsBox.addView(makeModalButton("${app.label} aç", QuickIconView.IconType.RIGHT, monoIcon) {
+                    closeModal()
+                    launchAndRecordApp(app)
+                })
+            }
+        }
+
+        queryField.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                refreshMatches(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+
+        val ytBtn = makeModalButton("YouTube'da Ara", QuickIconView.IconType.RIGHT, monoIcon) {
+            val q = queryField.text?.toString()?.trim().orEmpty()
+            closeModal()
+            try {
+                val uri = if (q.isNotEmpty()) {
+                    Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(q)}")
+                } else {
+                    Uri.parse("https://www.youtube.com")
+                }
+                startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Throwable) {
+                toast("YouTube açılamadı")
+            }
+        }
+        panel.addView(ytBtn)
+
+        val micBtn = makeModalButton("Sistem Sesli Arama / Mikrofonu Dene", QuickIconView.IconType.MIC, monoIcon) {
+            closeModal()
+            if (!triggerSystemVoiceIntent()) {
+                toast("TV mikrofon / sesli asistan servisi yanıt vermedi")
+            }
+        }
+        panel.addView(micBtn)
+
+        val micSettingsBtn = makeModalButton("TV Sesli Komut & Mikrofon Ayarları", QuickIconView.IconType.SETTINGS, monoIcon) {
+            closeModal()
+            openSystemIntent(Settings.ACTION_VOICE_INPUT_SETTINGS, Settings.ACTION_SETTINGS)
+        }
+        panel.addView(micSettingsBtn)
+
+        panel.addView(makeModalButton("Kapat", QuickIconView.IconType.LEFT, monoIcon) { closeModal() })
+        openModal(panel, queryField)
     }
 
     // -------------------------------------------------------------------------
@@ -2147,9 +2242,11 @@ class MainActivity : Activity() {
         val heroBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = heroFocusBg
+            outlineProvider = roundedOutline(dpF(14f))
+            clipToOutline = true
             isFocusable = true
             isClickable = true
-            setPadding(dp(10f), dp(10f), dp(16f), dp(14f))
+            setPadding(dp(14f), dp(10f), dp(16f), dp(12f))
         }
         heroKickerText = TextView(this).apply {
             text = "SİNEMA ARKA PLANI"
@@ -2226,7 +2323,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            leftMargin = -dp(10f)
+            leftMargin = dp(2f)
             bottomMargin = dp(10f)
         })
 
@@ -2278,12 +2375,26 @@ class MainActivity : Activity() {
 
     private fun renderWatchNextRow() {
         val row = watchNextRow ?: return
+        val curFocus = currentFocus
+        var focusedIdx = -1
+        if (curFocus != null) {
+            for (i in 0 until row.childCount) {
+                if (row.getChildAt(i) === curFocus || isViewInside(curFocus, row.getChildAt(i))) {
+                    focusedIdx = i
+                    break
+                }
+            }
+        }
         row.removeAllViews()
         val allApps = (pinnedApps + otherApps).distinctBy { it.packageName }
         watchNextItems.forEachIndexed { idx, item ->
             row.addView(buildWatchNextCard(item, idx, allApps))
         }
         lockHorizontalEdges(row)
+        if (focusedIdx >= 0 && row.childCount > 0) {
+            val restoreIdx = focusedIdx.coerceAtMost(row.childCount - 1)
+            row.getChildAt(restoreIdx)?.requestFocus()
+        }
     }
 
     private fun buildWatchNextCard(item: WatchNextItem, index: Int, allApps: List<AppItem>): View {
@@ -2511,8 +2622,10 @@ class MainActivity : Activity() {
             val allApps = (pinnedApps + otherApps).distinctBy { it.packageName }
             val items = watchNextRepo.loadItems(allApps)
             mainHandler.post {
+                val changed = items.map { "${it.id}|${it.progressPct}|${it.subtitle}" } !=
+                    watchNextItems.map { "${it.id}|${it.progressPct}|${it.subtitle}" }
                 watchNextItems = items
-                if (activeTab == HomeTab.FOR_YOU) {
+                if (activeTab == HomeTab.FOR_YOU && (changed || (watchNextRow?.childCount ?: 0) == 0)) {
                     renderWatchNextRow()
                 }
             }
@@ -3950,18 +4063,55 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun isViewInside(child: View?, ancestor: View): Boolean {
+        var cur: Any? = child
+        while (cur is View) {
+            if (cur === ancestor) return true
+            cur = cur.parent
+        }
+        return false
+    }
+
     private fun reloadAppsAndInputsAsync() {
         ioExecutor.execute {
             val (pinned, others) = appRepo.loadApps()
             val inputs = applySavedInputOrderAndLabels(inputRepo.loadInputs())
             val wn = watchNextRepo.loadItems((pinned + others).distinctBy { it.packageName })
             mainHandler.post {
-                val hadFocus = currentFocus
+                if (reorderingPkg != null) return@post
+                val appsUnchanged = pinned.map { it.packageName } == pinnedApps.map { it.packageName } &&
+                    others.map { it.packageName } == otherApps.map { it.packageName }
+                val inputsUnchanged = inputs.map { "${it.id}|${it.label}|${it.isConnected}" } ==
+                    tvInputs.map { "${it.id}|${it.label}|${it.isConnected}" }
+                val wnUnchanged = wn.map { "${it.id}|${it.progressPct}|${it.subtitle}" } ==
+                    watchNextItems.map { "${it.id}|${it.progressPct}|${it.subtitle}" }
+
                 pinnedApps = pinned
                 otherApps = others
                 tvInputs = inputs
                 watchNextItems = wn
-                renderActiveTab(focusContent = hadFocus == null || !hadFocus.isShown)
+
+                if (appsUnchanged && inputsUnchanged && wnUnchanged && tabContentHost.childCount > 0) {
+                    return@post
+                }
+
+                // If only Watch Next changed while on Home tab, update ONLY the Watch Next strip (never rebuild whole tab!)
+                if (appsUnchanged && inputsUnchanged && activeTab == HomeTab.FOR_YOU && tabContentHost.childCount > 0) {
+                    renderWatchNextRow()
+                    return@post
+                }
+
+                val hadFocus = currentFocus
+                val wasInContent = isViewInside(hadFocus, tabContentHost)
+                val savedTag = hadFocus?.tag as? String
+                val shouldFocusContent = wasInContent || hadFocus == null || !hadFocus.isShown
+                renderActiveTab(focusContent = shouldFocusContent && savedTag == null)
+                if (shouldFocusContent && savedTag != null) {
+                    mainHandler.post {
+                        val match = tabContentHost.findViewWithTag<View>(savedTag)
+                        (match ?: if (activeTab == HomeTab.FOR_YOU) firstTileView else firstTabContentView)?.requestFocus()
+                    }
+                }
             }
         }
     }
@@ -5252,8 +5402,9 @@ class MainActivity : Activity() {
             }, matchWrap(bottom = 14f))
         }
 
+        val permStatus = if (updateManager.canInstallPackages()) "Yükleme İzni: AÇIK ✔" else "Yükleme İzni: KAPALI"
         val statusTv = TextView(this).apply {
-            text = "Mevcut: v${updateManager.getInstalledVersionName()}  →  Yeni: ${info.tagName}"
+            text = "Mevcut: v${updateManager.getInstalledVersionName()}  →  Yeni: ${info.tagName}  ·  $permStatus"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(boneTertiary())
             typeface = fontMedium
@@ -5285,11 +5436,9 @@ class MainActivity : Activity() {
                     }
                     updateManager.setPendingInstall(false)
                     statusTv.text = "Kurulum açılıyor..."
+                    closeModal()
                     val launched = updateManager.launchInstaller(this)
-                    if (launched) {
-                        closeModal()
-                    } else {
-                        statusTv.text = "Kurulum başlatılamadı"
+                    if (!launched) {
                         toast("Kurulum başlatılamadı; Yükleme İzni Ayarları'nı kontrol et")
                     }
                 }
@@ -5645,10 +5794,13 @@ class MainActivity : Activity() {
         ioExecutor.execute {
             val updated = seriesRepo.syncAllUpdatesBlocking(force = force)
             mainHandler.post {
+                val changed = updated != trackedSeries
                 trackedSeries = updated
                 seriesBadgeDot?.visibility = if (updated.any { it.hasUnwatchedUpdate }) View.VISIBLE else View.GONE
-                if (activeTab == HomeTab.SERIES) {
-                    renderActiveTab(focusContent = false)
+                if (activeTab == HomeTab.SERIES && (changed || force)) {
+                    val hadFocus = currentFocus
+                    val wasInContent = isViewInside(hadFocus, tabContentHost)
+                    renderActiveTab(focusContent = wasInContent || hadFocus == null || !hadFocus.isShown)
                 }
                 if (force) {
                     val newCount = updated.count { it.hasUnwatchedUpdate }

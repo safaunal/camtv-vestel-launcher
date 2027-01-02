@@ -94,7 +94,7 @@ class UpdateManager(private val context: Context) {
     fun isPendingInstall(): Boolean = updatePrefs.getBoolean("pending_install", false)
 
     fun setPendingInstall(pending: Boolean) {
-        updatePrefs.edit().putBoolean("pending_install", pending).apply()
+        updatePrefs.edit().putBoolean("pending_install", pending).commit()
     }
 
     fun downloadApkBlocking(apkUrl: String, onProgress: (Int) -> Unit): File? {
@@ -211,10 +211,10 @@ class UpdateManager(private val context: Context) {
 
     /**
      * Primary Android 10/11 install path: Official PackageInstaller.Session API.
-     * Binds our verified UID & originatingUid directly in system_server via Binder so
-     * Android TV 11 goes straight to "Update OHALOS?" without the unknown-sources loop.
+     * Binds our verified UID & originatingUid directly in system_server via Binder and delivers
+     * STATUS_PENDING_USER_ACTION straight to UpdateInstallActivity.onNewIntent via PendingIntent.getActivity.
      */
-    fun commitPackageInstallerSession(): Boolean {
+    fun commitPackageInstallerSession(activity: android.app.Activity): Boolean {
         val apkFile = updateApkFile()
         if (!apkFile.exists() || apkFile.length() < 100_000L) return false
 
@@ -250,16 +250,16 @@ class UpdateManager(private val context: Context) {
                     }
                     session.fsync(out)
                 }
-                val callbackIntent = Intent(context, InstallResultReceiver::class.java).apply {
-                    action = "tr.vestel.glasslauncher.ACTION_INSTALL_RESULT"
+                val callbackIntent = Intent(activity, UpdateInstallActivity::class.java).apply {
+                    action = UpdateInstallActivity.ACTION_SESSION_CALLBACK
                 }
                 val flags = if (Build.VERSION.SDK_INT >= 31) {
                     android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE
                 } else {
                     android.app.PendingIntent.FLAG_UPDATE_CURRENT
                 }
-                val pending = android.app.PendingIntent.getBroadcast(
-                    context,
+                val pending = android.app.PendingIntent.getActivity(
+                    activity,
                     sessionId,
                     callbackIntent,
                     flags
